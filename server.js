@@ -27,15 +27,21 @@ app.get('/admin', (req, res) => {
 
 let waitingQueue = [];
 const activePairs = new Map();
+const socketToRoom = new Map();
+const activeRooms = new Map();
 const lastMessageTime = new Map();
 const floodTracker = new Map();
 const strikeTracker = new Map();
 const ipReports = new Map();
 const userMeta = new Map();
+const ipGeoCache = new Map();
 const moderationLogs = [];
+const liveFeed = [];
 
+let roomCounter = 0;
 let totalConnections = 0;
 let totalMatches = 0;
+let totalMessages = 0;
 
 // English & Banglish 18+ / NSFW / Abusive words
 const EN_BLOCKED_WORDS = [
@@ -96,6 +102,51 @@ function getClientIp(socket) {
   return socket.handshake.address || 'Unknown';
 }
 
+function lookupIpGeo(ip) {
+  if (!ip || ip === 'Unknown' || ip.startsWith('127.') || ip.startsWith('::1') || ip.startsWith('192.168.')) {
+    return;
+  }
+  if (ipGeoCache.has(ip)) return;
+
+  ipGeoCache.set(ip, 'Locating...');
+
+  const req = http.get(
+    `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,city,countryCode,isp`,
+    { timeout: 3500 },
+    (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          if (parsed.status === 'success') {
+            const loc = [parsed.city, parsed.countryCode].filter(Boolean).join(', ');
+            const label = parsed.isp ? `${loc} · ${parsed.isp}` : loc || 'Unknown Location';
+            ipGeoCache.set(ip, label);
+          } else {
+            ipGeoCache.set(ip, 'Location unavailable');
+          }
+          if (ipGeoCache.size > 500) {
+            const firstKey = ipGeoCache.keys().next().value;
+            ipGeoCache.delete(firstKey);
+          }
+          scheduleAdminPush();
+        } catch (_) {
+          ipGeoCache.set(ip, 'Location unavailable');
+        }
+      });
+    }
+  );
+
+  req.on('error', () => {
+    ipGeoCache.set(ip, 'Location unavailable');
+  });
+  req.on('timeout', () => {
+    req.destroy();
+    ipGeoCache.set(ip, 'Location unavailable');
+  });
+}
+
 function parseDevice(ua = '') {
   let os = 'Other';
   if (/android/i.test(ua)) os = 'Android';
@@ -125,9 +176,8 @@ function addModLog(type, ip, device, detail) {
     device,
     detail: String(detail || '').slice(0, 140)
   });
-  if (moderationLogs.length > 60) {
-    moderationLogs.pop();
-  }
+  if (moderationLogs.length > 60) moderationLogs.pop();
+  scheduleAdminPush();
 }
 
 function isIpBanned(ip) {
@@ -135,7 +185,7 @@ function isIpBanned(ip) {
   return Boolean(rec && rec.bannedUntil && Date.now() < rec.bannedUntil);
 }
 
-// Broadcast real user count (excluding /admin connections)
+// Broadcast real user count (excluding /admin)
 let lastBroadcastCount = -1;
 setInterval(() => {
   const count = io.of('/').sockets.size;
@@ -170,16 +220,29 @@ function disconnectPair(socketId, notifyPartner = true) {
   const partnerId = activePairs.get(socketId);
   if (!partnerId) return;
 
+  const roomId = socketToRoom.get(socketId);
+  if (roomId) {
+    activeRooms.delete(roomId);
+    socketToRoom.delete(socketId);
+    socketToRoom.delete(partnerId);
+  }
+
   activePairs.delete(socketId);
   activePairs.delete(partnerId);
   strikeTracker.delete(socketId);
   strikeTracker.delete(partnerId);
 
   const metaA = userMeta.get(socketId);
-  if (metaA) metaA.status = 'idle';
+  if (metaA) {
+    metaA.status = 'idle';
+    metaA.roomId = null;
+  }
 
   const metaB = userMeta.get(partnerId);
-  if (metaB) metaB.status = 'idle';
+  if (metaB) {
+    metaB.status = 'idle';
+    metaB.roomId = null;
+  }
 
   if (notifyPartner) {
     const partnerSocket = io.of('/').sockets.get(partnerId);
@@ -187,25 +250,47 @@ function disconnectPair(socketId, notifyPartner = true) {
       partnerSocket.emit('partner_disconnected');
     }
   }
+  scheduleAdminPush();
 }
 
 function pairUsers(socketA, socketB, commonTags = []) {
   removeFromQueue(socketA.id);
   removeFromQueue(socketB.id);
 
+  roomCounter += 1;
+  const roomId = `Room #${roomCounter}`;
+
   activePairs.set(socketA.id, socketB.id);
   activePairs.set(socketB.id, socketA.id);
+  socketToRoom.set(socketA.id, roomId);
+  socketToRoom.set(socketB.id, roomId);
   strikeTracker.set(socketA.id, 0);
   strikeTracker.set(socketB.id, 0);
   totalMatches += 1;
 
+  activeRooms.set(roomId, {
+    id: roomId,
+    userA: socketA.id,
+    userB: socketB.id,
+    commonTags,
+    startedAt: Date.now(),
+    messages: []
+  });
+
   const metaA = userMeta.get(socketA.id);
-  if (metaA) metaA.status = 'chatting';
+  if (metaA) {
+    metaA.status = 'chatting';
+    metaA.roomId = roomId;
+  }
   const metaB = userMeta.get(socketB.id);
-  if (metaB) metaB.status = 'chatting';
+  if (metaB) {
+    metaB.status = 'chatting';
+    metaB.roomId = roomId;
+  }
 
   socketA.emit('matched', { commonTags });
   socketB.emit('matched', { commonTags });
+  scheduleAdminPush();
 }
 
 function findMatch(socket, tags, allowRandomFallback = false) {
@@ -300,17 +385,21 @@ io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
   const device = parseDevice(socket.handshake.headers['user-agent']);
 
+  lookupIpGeo(clientIp);
+
   totalConnections += 1;
   userMeta.set(socket.id, {
     socketId: socket.id,
     ip: clientIp,
     device,
     status: 'idle',
+    roomId: null,
     tags: [],
     connectedAt: Date.now()
   });
 
   socket.emit('online_count', io.of('/').sockets.size);
+  scheduleAdminPush();
 
   socket.on('find_stranger', (data = {}) => {
     const record = ipReports.get(clientIp);
@@ -338,6 +427,7 @@ io.on('connection', (socket) => {
 
     socket.emit('searching');
     findMatch(socket, cleanTags, false);
+    scheduleAdminPush();
   });
 
   socket.on('send_message', (data = {}) => {
@@ -394,11 +484,35 @@ io.on('connection', (socket) => {
       return;
     }
 
+    totalMessages += 1;
+
+    // Save message to active room & live admin feed
+    const roomId = socketToRoom.get(socket.id) || 'Room';
+    const room = activeRooms.get(roomId);
+    const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
+    const msgEntry = {
+      time: now,
+      roomId,
+      senderLabel,
+      ip: clientIp,
+      device,
+      text: rawText
+    };
+
+    if (room) {
+      room.messages.push(msgEntry);
+      if (room.messages.length > 40) room.messages.shift();
+    }
+
+    liveFeed.unshift(msgEntry);
+    if (liveFeed.length > 80) liveFeed.pop();
+
     socket.emit('message_sent', { text: rawText });
     const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.emit('receive_message', { text: rawText });
     }
+    scheduleAdminPush();
   });
 
   socket.on('typing', (isTyping) => {
@@ -414,7 +528,11 @@ io.on('connection', (socket) => {
     removeFromQueue(socket.id);
     disconnectPair(socket.id, true);
     const meta = userMeta.get(socket.id);
-    if (meta) meta.status = 'idle';
+    if (meta) {
+      meta.status = 'idle';
+      meta.roomId = null;
+    }
+    scheduleAdminPush();
   });
 
   socket.on('report_partner', () => {
@@ -454,6 +572,7 @@ io.on('connection', (socket) => {
     floodTracker.delete(socket.id);
     strikeTracker.delete(socket.id);
     userMeta.delete(socket.id);
+    scheduleAdminPush();
   });
 });
 
@@ -483,14 +602,30 @@ function buildAdminSnapshot() {
     users.push({
       socketId: meta.socketId,
       ip: meta.ip,
+      location: ipGeoCache.get(meta.ip) || 'Unknown',
       device: meta.device,
       status: meta.status,
+      roomId: meta.roomId,
       tags: meta.tags,
       strikes: strikeTracker.get(meta.socketId) || 0,
       connectedAt: meta.connectedAt
     });
     meta.tags.forEach((tag) => {
       tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    });
+  }
+
+  const rooms = [];
+  for (const room of activeRooms.values()) {
+    const mA = userMeta.get(room.userA);
+    const mB = userMeta.get(room.userB);
+    rooms.push({
+      id: room.id,
+      startedAt: room.startedAt,
+      commonTags: room.commonTags,
+      userA: mA ? { ip: mA.ip, device: mA.device, location: ipGeoCache.get(mA.ip) || '' } : null,
+      userB: mB ? { ip: mB.ip, device: mB.device, location: ipGeoCache.get(mB.ip) || '' } : null,
+      messages: room.messages
     });
   }
 
@@ -518,22 +653,34 @@ function buildAdminSnapshot() {
       bannedCount: bannedIps.length,
       totalConnections,
       totalMatches,
+      totalMessages,
       uptimeMins: Math.floor(process.uptime() / 60)
     },
     topTags,
     users,
+    rooms,
+    liveFeed,
     bannedIps,
     logs: moderationLogs
   };
 }
 
+let pushTimer = null;
 function pushAdminState() {
   if (adminNs.sockets.size > 0) {
     adminNs.emit('admin_state', buildAdminSnapshot());
   }
 }
 
-setInterval(pushAdminState, 2500);
+function scheduleAdminPush() {
+  if (adminNs.sockets.size === 0 || pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    pushAdminState();
+  }, 350);
+}
+
+setInterval(pushAdminState, 3000);
 
 adminNs.on('connection', (socket) => {
   socket.emit('admin_state', buildAdminSnapshot());
@@ -563,6 +710,11 @@ adminNs.on('connection', (socket) => {
 
   socket.on('clear_logs', () => {
     moderationLogs.length = 0;
+    pushAdminState();
+  });
+
+  socket.on('clear_feed', () => {
+    liveFeed.length = 0;
     pushAdminState();
   });
 });
