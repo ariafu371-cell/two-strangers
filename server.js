@@ -6,42 +6,87 @@ const path = require('path');
 const app = express();
 const server = http.createServer(app);
 
-// Optimized Socket.io config for higher concurrency on Free Tier
 const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingTimeout: 20000,
   pingInterval: 25000,
-  maxHttpBufferSize: 1e4 // 10KB max payload to block memory flood attacks
+  maxHttpBufferSize: 1e4
 });
 
 const PORT = process.env.PORT || 3000;
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Keep-alive endpoint for UptimeRobot / cron-job.org
 app.get('/ping', (req, res) => {
   res.status(200).send('OK');
 });
 
-// Active state
 let waitingQueue = [];
 const activePairs = new Map();
 const lastMessageTime = new Map();
 const floodTracker = new Map();
+const strikeTracker = new Map();
 const ipReports = new Map();
 
-// Basic starter filter (add more words here anytime)
-const BAD_WORDS = [
-  'fuck', 'shit', 'bitch', 'asshole', 'bastard', 'dick', 'pussy', 'slut', 'whore',
-  'madarchod', 'banchod', 'chuda', 'khanki', 'magi', 'shala', 'haramjada', 'bal'
+// English & Banglish 18+ / NSFW / Abusive words (যেকোনো নতুন শব্দ এখানে কমা দিয়ে যোগ করতে পারবে)
+const EN_BLOCKED_WORDS = [
+  'sex', 'sexy', 'sexual', 'sexing', 'sexchat', 'sext', 'sexting',
+  'porn', 'porno', 'xxx', 'nude', 'nudes', 'naked', 'horny', 'hentai',
+  'boob', 'boobs', 'tits', 'titties', 'nipple', 'nipples',
+  'dick', 'cock', 'penis', 'pussy', 'vagina', 'clit', 'anal', 'cum',
+  'blowjob', 'handjob', 'bj', 'masturbate', 'fap', 'orgasm', 'milf', 'bdsm',
+  'fuck', 'fucker', 'fucking', 'fck', 'shit', 'bitch', 'asshole', 'bastard',
+  'slut', 'whore', 'prostitute', 'escort', 'rape',
+  'madarchod', 'mc', 'banchod', 'bc', 'bokachoda', 'chuda', 'chudi', 'choda',
+  'chod', 'chud', 'khanki', 'magi', 'voda', 'bhoda', 'dudh', 'gand', 'gaand',
+  'bara', 'lund', 'randi', 'shala', 'haramjada', 'bal', 'hoga', 'dhon', 'nunu'
 ];
-const badWordRegex = new RegExp(`\\b(${BAD_WORDS.join('|')})\\b`, 'gi');
+
+// Bengali script blocked words
+const BN_BLOCKED_WORDS = [
+  'সেক্স', 'সেক্সি', 'পর্ন', 'নুড', 'নুডস', 'চোদা', 'চুদ', 'চুদা', 'চুদি',
+  'মাদারচোদ', 'ব্যানচোদ', 'বোকাচোদা', 'খানকি', 'মাগী', 'মাগি', 'ভোদা',
+  'দুধ', 'ধোন', 'ধন', 'হোগা', 'বাল', 'নুনু', 'বেশ্যা', 'রান্ডি', 'হারামজাদা'
+];
+
+const enBlockedRegex = new RegExp(`\\b(${EN_BLOCKED_WORDS.join('|')})\\b`, 'i');
 
 // Block URLs & promotional links
 const linkRegex = /(https?:\/\/|www\.|[a-zA-Z0-9-]+\.(com|net|org|xyz|io|me|bd|co|info|link|gg|ly|tk|in|online|site)(\/|\b)|t\.me\/|wa\.me\/)/i;
 
-function sanitizeText(text) {
-  return text.replace(badWordRegex, (match) => '*'.repeat(match.length));
+function normalizeForCheck(text) {
+  return text
+    .toLowerCase()
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/4/g, 'a')
+    .replace(/@/g, 'a')
+    .replace(/\$/g, 's')
+    .replace(/(.)\1{1,}/g, '$1'); // sexxx -> sex, fuuuuck -> fuck
+}
+
+function containsBlockedContent(rawText) {
+  const lower = rawText.toLowerCase();
+
+  // 1. Direct Bengali word match
+  if (BN_BLOCKED_WORDS.some((w) => rawText.includes(w))) return true;
+
+  // 2. Direct English/Banglish match
+  if (enBlockedRegex.test(lower)) return true;
+
+  // 3. Bypass check (sexxx, s3x, f*ck)
+  const normalized = normalizeForCheck(rawText);
+  if (enBlockedRegex.test(normalized)) return true;
+
+  // 4. Spaced/dotted trick check like "s.e.x" or "s e x"
+  const compact = normalized.replace(/[^a-z]/g, '');
+  const strictCompactWords = ['sex', 'porn', 'nude', 'horny', 'fuck', 'pussy', 'madarchod', 'banchod', 'khanki', 'chuda', 'chudi'];
+  if (compact.length <= 12 && strictCompactWords.some((w) => compact === w)) {
+    return true;
+  }
+
+  return false;
 }
 
 function getClientIp(socket) {
@@ -50,7 +95,6 @@ function getClientIp(socket) {
   return socket.handshake.address;
 }
 
-// Broadcast online count every 5 seconds only if changed (saves CPU)
 let lastBroadcastCount = -1;
 setInterval(() => {
   const count = io.engine.clientsCount;
@@ -60,7 +104,6 @@ setInterval(() => {
   }
 }, 5000);
 
-// Clean up expired bans & trackers every 30 minutes to prevent RAM buildup
 setInterval(() => {
   const now = Date.now();
   for (const [ip, rec] of ipReports.entries()) {
@@ -87,6 +130,8 @@ function disconnectPair(socketId, notifyPartner = true) {
 
   activePairs.delete(socketId);
   activePairs.delete(partnerId);
+  strikeTracker.delete(socketId);
+  strikeTracker.delete(partnerId);
 
   if (notifyPartner) {
     const partnerSocket = io.sockets.sockets.get(partnerId);
@@ -102,6 +147,8 @@ function pairUsers(socketA, socketB, commonTags = []) {
 
   activePairs.set(socketA.id, socketB.id);
   activePairs.set(socketB.id, socketA.id);
+  strikeTracker.set(socketA.id, 0);
+  strikeTracker.set(socketB.id, 0);
 
   socketA.emit('matched', { commonTags });
   socketB.emit('matched', { commonTags });
@@ -173,7 +220,6 @@ function findMatch(socket, tags, allowRandomFallback = false) {
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
 
-  // Immediately send current count to newly joined user
   socket.emit('online_count', io.engine.clientsCount);
 
   socket.on('find_stranger', (data = {}) => {
@@ -191,7 +237,7 @@ io.on('connection', (socket) => {
     const cleanTags = [...new Set(
       rawTags
         .map((t) => String(t).trim().toLowerCase().slice(0, 20))
-        .filter(Boolean)
+        .filter((t) => t && !containsBlockedContent(t))
     )].slice(0, 5);
 
     socket.emit('searching');
@@ -207,7 +253,6 @@ io.on('connection', (socket) => {
     if (now - last < 350) return;
     lastMessageTime.set(socket.id, now);
 
-    // Flood check: max 12 messages per 10 seconds
     const flood = floodTracker.get(socket.id) || { count: 0, windowStart: now };
     if (now - flood.windowStart > 10000) {
       flood.count = 1;
@@ -225,19 +270,29 @@ io.on('connection', (socket) => {
     const rawText = String(data.text || '').trim().slice(0, 1000);
     if (!rawText) return;
 
-    // Block links for user safety
     if (linkRegex.test(rawText)) {
       socket.emit('warning_msg', 'Links are blocked for safety.');
       return;
     }
 
-    const cleanText = sanitizeText(rawText);
+    // Strictly block 18+ / abusive messages
+    if (containsBlockedContent(rawText)) {
+      const strikes = (strikeTracker.get(socket.id) || 0) + 1;
+      strikeTracker.set(socket.id, strikes);
 
-    // Send confirmed sanitized text back to sender & partner
-    socket.emit('message_sent', { text: cleanText });
+      if (strikes >= 3) {
+        socket.emit('system_error', 'Chat ended due to repeated 18+ / inappropriate words.');
+        disconnectPair(socket.id, true);
+      } else {
+        socket.emit('warning_msg', `18+ or inappropriate words are not allowed! (Warning ${strikes}/3)`);
+      }
+      return;
+    }
+
+    socket.emit('message_sent', { text: rawText });
     const partnerSocket = io.sockets.sockets.get(partnerId);
     if (partnerSocket) {
-      partnerSocket.emit('receive_message', { text: cleanText });
+      partnerSocket.emit('receive_message', { text: rawText });
     }
   });
 
@@ -279,6 +334,7 @@ io.on('connection', (socket) => {
     disconnectPair(socket.id, true);
     lastMessageTime.delete(socket.id);
     floodTracker.delete(socket.id);
+    strikeTracker.delete(socket.id);
   });
 });
 
