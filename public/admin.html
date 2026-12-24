@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GolpoGhor — Admin Panel</title>
   <meta name="robots" content="noindex, nofollow" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #070a13;
       --surface: rgba(17, 24, 39, 0.85);
-      --surface-2: rgba(30, 41, 59, 0.7);
+      --surface-2: rgba(30, 41, 59, 0.72);
       --border: rgba(148, 163, 184, 0.16);
       --text: #f8fafc;
       --muted: #94a3b8;
@@ -25,7 +25,7 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
+      font-family: "Plus Jakarta Sans", "Hind Siliguri", -apple-system, sans-serif;
     }
 
     body {
@@ -35,7 +35,6 @@
       padding-bottom: 40px;
     }
 
-    /* LOGIN SCREEN */
     #loginView {
       min-height: 100dvh;
       display: flex;
@@ -104,14 +103,13 @@
       min-height: 18px;
     }
 
-    /* DASHBOARD */
     #dashView { display: none; }
 
     header {
       position: sticky;
       top: 0;
       z-index: 20;
-      background: rgba(7, 10, 19, 0.9);
+      background: rgba(7, 10, 19, 0.92);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
       padding: 12px 16px;
@@ -164,15 +162,14 @@
     }
 
     .container {
-      max-width: 1000px;
+      max-width: 1020px;
       margin: 0 auto;
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
 
-    /* STATS GRID */
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -218,11 +215,7 @@
 
     .panel-head h2 { font-size: 0.98rem; font-weight: 700; }
 
-    .tag-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-    }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 7px; }
 
     .tag-pill {
       background: rgba(99, 102, 241, 0.16);
@@ -234,12 +227,7 @@
       font-weight: 600;
     }
 
-    /* LIST ITEMS (MOBILE-FRIENDLY CARDS) */
-    .item-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
 
     .item-row {
       background: var(--surface-2);
@@ -257,26 +245,24 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      min-width: 200px;
+      min-width: 210px;
       flex: 1;
     }
 
     .ip-line {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       flex-wrap: wrap;
       font-weight: 700;
       font-size: 0.88rem;
     }
 
-    .meta-line {
-      font-size: 0.76rem;
-      color: var(--muted);
-    }
+    .meta-line { font-size: 0.76rem; color: var(--muted); }
+    .loc-line { font-size: 0.76rem; color: #93c5fd; font-weight: 500; }
 
     .badge {
-      font-size: 0.68rem;
+      font-size: 0.67rem;
       font-weight: 700;
       padding: 2px 8px;
       border-radius: 999px;
@@ -286,14 +272,11 @@
     .badge.chatting { background: rgba(34, 197, 94, 0.18); color: var(--green); }
     .badge.searching { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
     .badge.idle { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+    .badge.room { background: rgba(236, 72, 153, 0.18); color: #f472b6; }
     .badge.NSFW, .badge.BAN { background: rgba(244, 63, 94, 0.2); color: #fb7185; }
     .badge.REPORT, .badge.LINK, .badge.SPAM { background: rgba(245, 158, 11, 0.2); color: var(--warn); }
 
-    .actions {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
     .act-btn {
       border: 1px solid var(--border);
@@ -310,11 +293,85 @@
     .act-btn.danger { border-color: rgba(244, 63, 94, 0.45); color: #fb7185; }
     .act-btn.green { border-color: rgba(34, 197, 94, 0.45); color: var(--green); }
 
+    /* LIVE CHAT ROOMS */
+    .room-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .room-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .room-peers {
+      font-size: 0.75rem;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .chat-box {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px;
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chat-line {
+      font-size: 0.84rem;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .chat-line .who-a { color: #818cf8; font-weight: 700; }
+    .chat-line .who-b { color: #f472b6; font-weight: 700; }
+    .chat-line .ts { color: var(--muted); font-size: 0.7rem; margin-right: 6px; }
+
+    .feed-box {
+      max-height: 260px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .feed-item {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 0.83rem;
+      line-height: 1.45;
+    }
+
+    .feed-meta {
+      font-size: 0.71rem;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
     .empty {
       color: var(--muted);
       font-size: 0.82rem;
       text-align: center;
-      padding: 14px 0;
+      padding: 12px 0;
     }
 
     @media (max-width: 640px) {
@@ -323,19 +380,17 @@
   </style>
 </head>
 <body>
-  <!-- LOGIN VIEW -->
   <section id="loginView">
     <div class="login-card">
       <div class="logo">GG</div>
       <h1>GolpoGhor Admin</h1>
-      <p>Enter your Render ADMIN_PASSWORD to access live moderation.</p>
+      <p>Enter your Render ADMIN_PASSWORD to access live panel.</p>
       <input type="password" id="passInput" placeholder="Admin Password" autocomplete="current-password" />
       <button class="btn-primary" id="loginBtn">Unlock Dashboard</button>
       <div id="loginError"></div>
     </div>
   </section>
 
-  <!-- DASHBOARD VIEW -->
   <section id="dashView">
     <header>
       <div class="head-left">
@@ -368,12 +423,21 @@
 
       <div class="sub-stats" id="subStats"></div>
 
-      <!-- POPULAR TAGS -->
+      <!-- ACTIVE CHAT ROOMS (LIVE CONVERSATIONS) -->
       <div class="panel">
         <div class="panel-head">
-          <h2>Active Interest Tags</h2>
+          <h2>Active Chat Rooms (<span id="roomCount">0</span>)</h2>
         </div>
-        <div class="tag-list" id="tagList"><span class="empty">No active tags right now</span></div>
+        <div class="item-list" id="roomList"></div>
+      </div>
+
+      <!-- RECENT MESSAGES FEED -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Recent Live Messages Feed</h2>
+          <button class="act-btn" id="clearFeedBtn">Clear Feed</button>
+        </div>
+        <div class="feed-box" id="feedList"></div>
       </div>
 
       <!-- LIVE USERS -->
@@ -382,6 +446,14 @@
           <h2>Live Connected Users (<span id="userCount">0</span>)</h2>
         </div>
         <div class="item-list" id="userList"></div>
+      </div>
+
+      <!-- POPULAR TAGS -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Active Interest Tags</h2>
+        </div>
+        <div class="tag-list" id="tagList"><span class="empty">No active tags right now</span></div>
       </div>
 
       <!-- MODERATION LOGS -->
@@ -412,6 +484,7 @@
     const loginError = document.getElementById('loginError');
     const logoutBtn = document.getElementById('logoutBtn');
     const clearLogsBtn = document.getElementById('clearLogsBtn');
+    const clearFeedBtn = document.getElementById('clearFeedBtn');
 
     let adminSocket = null;
 
@@ -420,7 +493,8 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function fmtTime(ts) {
@@ -454,27 +528,65 @@
     }
 
     function renderDashboard(data) {
-      const { stats, topTags, users, bannedIps, logs } = data;
+      const { stats, topTags, users, rooms = [], liveFeed = [], bannedIps, logs } = data;
 
       document.getElementById('statOnline').textContent = stats.online;
       document.getElementById('statPairs').textContent = stats.activePairs;
       document.getElementById('statWaiting').textContent = stats.waiting;
       document.getElementById('statBanned').textContent = stats.bannedCount;
       document.getElementById('userCount').textContent = users.length;
+      document.getElementById('roomCount').textContent = rooms.length;
 
       document.getElementById('subStats').innerHTML =
-        `<span>Total Visits (since restart): <b>${stats.totalConnections}</b></span>` +
-        `<span>• Total Matches: <b>${stats.totalMatches}</b></span>` +
-        `<span>• Server Uptime: <b>${stats.uptimeMins} min</b></span>`;
+        `<span>Visits: <b>${stats.totalConnections}</b></span>` +
+        `<span>• Matches: <b>${stats.totalMatches}</b></span>` +
+        `<span>• Messages: <b>${stats.totalMessages || 0}</b></span>` +
+        `<span>• Uptime: <b>${stats.uptimeMins} min</b></span>`;
 
-      // Tags
-      const tagList = document.getElementById('tagList');
-      if (!topTags.length) {
-        tagList.innerHTML = '<div class="empty">No active tags right now</div>';
+      // Active Chat Rooms
+      const roomList = document.getElementById('roomList');
+      if (!rooms.length) {
+        roomList.innerHTML = '<div class="empty">No active chat rooms right now</div>';
       } else {
-        tagList.innerHTML = topTags
-          .map((t) => `<span class="tag-pill">#${esc(t.tag)} (${t.count})</span>`)
-          .join('');
+        roomList.innerHTML = rooms.map((r) => `
+          <div class="room-card">
+            <div class="room-header">
+              <div class="ip-line">
+                <span class="badge room">${esc(r.id)}</span>
+                <span class="meta-line">Started ${fmtTime(r.startedAt)}</span>
+                ${r.commonTags && r.commonTags.length ? `<span class="badge searching">Tags: ${esc(r.commonTags.join(', '))}</span>` : ''}
+              </div>
+            </div>
+            <div class="room-peers">
+              <div><b style="color:#818cf8">User A:</b> ${r.userA ? `${esc(r.userA.ip)} (${esc(r.userA.device)}) ${r.userA.location ? '· ' + esc(r.userA.location) : ''}` : 'Left'}</div>
+              <div><b style="color:#f472b6">User B:</b> ${r.userB ? `${esc(r.userB.ip)} (${esc(r.userB.device)}) ${r.userB.location ? '· ' + esc(r.userB.location) : ''}` : 'Left'}</div>
+            </div>
+            <div class="chat-box">
+              ${r.messages.length ? r.messages.map((m) => `
+                <div class="chat-line">
+                  <span class="ts">${fmtTime(m.time)}</span>
+                  <span class="${m.senderLabel === 'User A' ? 'who-a' : 'who-b'}">${esc(m.senderLabel)}:</span>
+                  <span>${esc(m.text)}</span>
+                </div>
+              `).join('') : '<div class="empty" style="padding:4px 0;">Waiting for first message...</div>'}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Live Feed
+      const feedList = document.getElementById('feedList');
+      if (!liveFeed.length) {
+        feedList.innerHTML = '<div class="empty">No messages sent yet</div>';
+      } else {
+        feedList.innerHTML = liveFeed.map((m) => `
+          <div class="feed-item">
+            <div class="feed-meta">
+              <b>${esc(m.roomId)}</b> · ${esc(m.senderLabel)} (${esc(m.ip)} · ${esc(m.device)}) · ${fmtTime(m.time)}
+            </div>
+            <div>${esc(m.text)}</div>
+          </div>
+        `).join('');
       }
 
       // Live Users
@@ -488,8 +600,10 @@
               <div class="ip-line">
                 <span>${esc(u.ip)}</span>
                 <span class="badge ${esc(u.status)}">${esc(u.status)}</span>
+                ${u.roomId ? `<span class="badge room">${esc(u.roomId)}</span>` : ''}
                 ${u.strikes > 0 ? `<span class="badge NSFW">Strikes: ${u.strikes}/3</span>` : ''}
               </div>
+              <div class="loc-line">📍 ${esc(u.location || 'Unknown')}</div>
               <div class="meta-line">
                 ${esc(u.device)} · Joined ${fmtTime(u.connectedAt)}
                 ${u.tags.length ? ` · Tags: ${esc(u.tags.join(', '))}` : ''}
@@ -502,6 +616,16 @@
             </div>
           </div>
         `).join('');
+      }
+
+      // Tags
+      const tagList = document.getElementById('tagList');
+      if (!topTags.length) {
+        tagList.innerHTML = '<div class="empty">No active tags right now</div>';
+      } else {
+        tagList.innerHTML = topTags
+          .map((t) => `<span class="tag-pill">#${esc(t.tag)} (${t.count})</span>`)
+          .join('');
       }
 
       // Moderation Logs
@@ -589,7 +713,10 @@
       if (adminSocket) adminSocket.emit('clear_logs');
     });
 
-    // Auto-login within same tab session
+    clearFeedBtn.addEventListener('click', () => {
+      if (adminSocket) adminSocket.emit('clear_feed');
+    });
+
     const saved = sessionStorage.getItem('gg_admin_pass');
     if (saved) connectAdmin(saved);
   </script>
