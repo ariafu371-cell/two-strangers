@@ -21,14 +21,23 @@ app.get('/ping', (req, res) => {
   res.status(200).send('OK');
 });
 
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
 let waitingQueue = [];
 const activePairs = new Map();
 const lastMessageTime = new Map();
 const floodTracker = new Map();
 const strikeTracker = new Map();
 const ipReports = new Map();
+const userMeta = new Map();
+const moderationLogs = [];
 
-// English & Banglish 18+ / NSFW / Abusive words (যেকোনো নতুন শব্দ এখানে কমা দিয়ে যোগ করতে পারবে)
+let totalConnections = 0;
+let totalMatches = 0;
+
+// English & Banglish 18+ / NSFW / Abusive words
 const EN_BLOCKED_WORDS = [
   'sex', 'sexy', 'sexual', 'sexing', 'sexchat', 'sext', 'sexting',
   'porn', 'porno', 'xxx', 'nude', 'nudes', 'naked', 'horny', 'hentai',
@@ -50,8 +59,6 @@ const BN_BLOCKED_WORDS = [
 ];
 
 const enBlockedRegex = new RegExp(`\\b(${EN_BLOCKED_WORDS.join('|')})\\b`, 'i');
-
-// Block URLs & promotional links
 const linkRegex = /(https?:\/\/|www\.|[a-zA-Z0-9-]+\.(com|net|org|xyz|io|me|bd|co|info|link|gg|ly|tk|in|online|site)(\/|\b)|t\.me\/|wa\.me\/)/i;
 
 function normalizeForCheck(text) {
@@ -63,23 +70,17 @@ function normalizeForCheck(text) {
     .replace(/4/g, 'a')
     .replace(/@/g, 'a')
     .replace(/\$/g, 's')
-    .replace(/(.)\1{1,}/g, '$1'); // sexxx -> sex, fuuuuck -> fuck
+    .replace(/(.)\1{1,}/g, '$1');
 }
 
 function containsBlockedContent(rawText) {
   const lower = rawText.toLowerCase();
-
-  // 1. Direct Bengali word match
   if (BN_BLOCKED_WORDS.some((w) => rawText.includes(w))) return true;
-
-  // 2. Direct English/Banglish match
   if (enBlockedRegex.test(lower)) return true;
 
-  // 3. Bypass check (sexxx, s3x, f*ck)
   const normalized = normalizeForCheck(rawText);
   if (enBlockedRegex.test(normalized)) return true;
 
-  // 4. Spaced/dotted trick check like "s.e.x" or "s e x"
   const compact = normalized.replace(/[^a-z]/g, '');
   const strictCompactWords = ['sex', 'porn', 'nude', 'horny', 'fuck', 'pussy', 'madarchod', 'banchod', 'khanki', 'chuda', 'chudi'];
   if (compact.length <= 12 && strictCompactWords.some((w) => compact === w)) {
@@ -92,18 +93,59 @@ function containsBlockedContent(rawText) {
 function getClientIp(socket) {
   const forwarded = socket.handshake.headers['x-forwarded-for'];
   if (forwarded) return forwarded.split(',')[0].trim();
-  return socket.handshake.address;
+  return socket.handshake.address || 'Unknown';
 }
 
+function parseDevice(ua = '') {
+  let os = 'Other';
+  if (/android/i.test(ua)) os = 'Android';
+  else if (/iphone|ipad|ipod/i.test(ua)) os = 'iOS';
+  else if (/windows/i.test(ua)) os = 'Windows';
+  else if (/mac os/i.test(ua)) os = 'Mac';
+  else if (/linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Browser';
+  if (/edg/i.test(ua)) browser = 'Edge';
+  else if (/opr|opera/i.test(ua)) browser = 'Opera';
+  else if (/fbav|fban/i.test(ua)) browser = 'FB App';
+  else if (/instagram/i.test(ua)) browser = 'IG App';
+  else if (/chrome|crios/i.test(ua)) browser = 'Chrome';
+  else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
+  else if (/safari/i.test(ua)) browser = 'Safari';
+
+  return `${os} · ${browser}`;
+}
+
+function addModLog(type, ip, device, detail) {
+  moderationLogs.unshift({
+    id: Date.now() + Math.random().toString(36).slice(2, 6),
+    time: Date.now(),
+    type,
+    ip,
+    device,
+    detail: String(detail || '').slice(0, 140)
+  });
+  if (moderationLogs.length > 60) {
+    moderationLogs.pop();
+  }
+}
+
+function isIpBanned(ip) {
+  const rec = ipReports.get(ip);
+  return Boolean(rec && rec.bannedUntil && Date.now() < rec.bannedUntil);
+}
+
+// Broadcast real user count (excluding /admin connections)
 let lastBroadcastCount = -1;
 setInterval(() => {
-  const count = io.engine.clientsCount;
+  const count = io.of('/').sockets.size;
   if (count !== lastBroadcastCount) {
     lastBroadcastCount = count;
-    io.emit('online_count', count);
+    io.of('/').emit('online_count', count);
   }
 }, 5000);
 
+// Periodic memory cleanup
 setInterval(() => {
   const now = Date.now();
   for (const [ip, rec] of ipReports.entries()) {
@@ -133,8 +175,14 @@ function disconnectPair(socketId, notifyPartner = true) {
   strikeTracker.delete(socketId);
   strikeTracker.delete(partnerId);
 
+  const metaA = userMeta.get(socketId);
+  if (metaA) metaA.status = 'idle';
+
+  const metaB = userMeta.get(partnerId);
+  if (metaB) metaB.status = 'idle';
+
   if (notifyPartner) {
-    const partnerSocket = io.sockets.sockets.get(partnerId);
+    const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.emit('partner_disconnected');
     }
@@ -149,6 +197,12 @@ function pairUsers(socketA, socketB, commonTags = []) {
   activePairs.set(socketB.id, socketA.id);
   strikeTracker.set(socketA.id, 0);
   strikeTracker.set(socketB.id, 0);
+  totalMatches += 1;
+
+  const metaA = userMeta.get(socketA.id);
+  if (metaA) metaA.status = 'chatting';
+  const metaB = userMeta.get(socketB.id);
+  if (metaB) metaB.status = 'chatting';
 
   socketA.emit('matched', { commonTags });
   socketB.emit('matched', { commonTags });
@@ -164,7 +218,7 @@ function findMatch(socket, tags, allowRandomFallback = false) {
     const candidate = waitingQueue[i];
     if (candidate.socketId === socket.id) continue;
 
-    const candidateSocket = io.sockets.sockets.get(candidate.socketId);
+    const candidateSocket = io.of('/').sockets.get(candidate.socketId);
     if (!candidateSocket || !candidateSocket.connected) continue;
 
     if (tags.length > 0 && candidate.tags.length > 0) {
@@ -190,7 +244,7 @@ function findMatch(socket, tags, allowRandomFallback = false) {
 
   if (bestIndex !== -1) {
     const matchEntry = waitingQueue[bestIndex];
-    const partnerSocket = io.sockets.sockets.get(matchEntry.socketId);
+    const partnerSocket = io.of('/').sockets.get(matchEntry.socketId);
     if (partnerSocket) {
       pairUsers(socket, partnerSocket, sharedTags);
       return;
@@ -217,10 +271,46 @@ function findMatch(socket, tags, allowRandomFallback = false) {
   waitingQueue.push(entry);
 }
 
+function kickSocketById(socketId, reason = 'Disconnected by moderator.') {
+  const target = io.of('/').sockets.get(socketId);
+  if (!target) return false;
+  removeFromQueue(socketId);
+  disconnectPair(socketId, true);
+  target.emit('system_error', reason);
+  setTimeout(() => target.disconnect(true), 200);
+  return true;
+}
+
+function banIpAddress(ip, durationMinutes = 60, reason = 'Restricted by Admin') {
+  const bannedUntil = Date.now() + durationMinutes * 60 * 1000;
+  ipReports.set(ip, { count: 0, bannedUntil, reason });
+
+  for (const [sid, meta] of userMeta.entries()) {
+    if (meta.ip === ip) {
+      kickSocketById(sid, `Restricted for ${durationMinutes} min by moderator.`);
+    }
+  }
+  addModLog('BAN', ip, 'Admin Action', `Banned for ${durationMinutes} min (${reason})`);
+}
+
+// ==========================================
+// MAIN CHAT NAMESPACE
+// ==========================================
 io.on('connection', (socket) => {
   const clientIp = getClientIp(socket);
+  const device = parseDevice(socket.handshake.headers['user-agent']);
 
-  socket.emit('online_count', io.engine.clientsCount);
+  totalConnections += 1;
+  userMeta.set(socket.id, {
+    socketId: socket.id,
+    ip: clientIp,
+    device,
+    status: 'idle',
+    tags: [],
+    connectedAt: Date.now()
+  });
+
+  socket.emit('online_count', io.of('/').sockets.size);
 
   socket.on('find_stranger', (data = {}) => {
     const record = ipReports.get(clientIp);
@@ -240,11 +330,22 @@ io.on('connection', (socket) => {
         .filter((t) => t && !containsBlockedContent(t))
     )].slice(0, 5);
 
+    const meta = userMeta.get(socket.id);
+    if (meta) {
+      meta.status = 'searching';
+      meta.tags = cleanTags;
+    }
+
     socket.emit('searching');
     findMatch(socket, cleanTags, false);
   });
 
   socket.on('send_message', (data = {}) => {
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
     const partnerId = activePairs.get(socket.id);
     if (!partnerId) return;
 
@@ -264,6 +365,9 @@ io.on('connection', (socket) => {
 
     if (flood.count > 12) {
       socket.emit('warning_msg', 'Slow down! Please avoid spamming.');
+      if (flood.count === 13) {
+        addModLog('SPAM', clientIp, device, 'Flood/spam rate limit triggered');
+      }
       return;
     }
 
@@ -272,13 +376,14 @@ io.on('connection', (socket) => {
 
     if (linkRegex.test(rawText)) {
       socket.emit('warning_msg', 'Links are blocked for safety.');
+      addModLog('LINK', clientIp, device, `Blocked link: "${rawText.slice(0, 60)}"`);
       return;
     }
 
-    // Strictly block 18+ / abusive messages
     if (containsBlockedContent(rawText)) {
       const strikes = (strikeTracker.get(socket.id) || 0) + 1;
       strikeTracker.set(socket.id, strikes);
+      addModLog('NSFW', clientIp, device, `Strike ${strikes}/3 — "${rawText.slice(0, 50)}"`);
 
       if (strikes >= 3) {
         socket.emit('system_error', 'Chat ended due to repeated 18+ / inappropriate words.');
@@ -290,7 +395,7 @@ io.on('connection', (socket) => {
     }
 
     socket.emit('message_sent', { text: rawText });
-    const partnerSocket = io.sockets.sockets.get(partnerId);
+    const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.emit('receive_message', { text: rawText });
     }
@@ -299,7 +404,7 @@ io.on('connection', (socket) => {
   socket.on('typing', (isTyping) => {
     const partnerId = activePairs.get(socket.id);
     if (!partnerId) return;
-    const partnerSocket = io.sockets.sockets.get(partnerId);
+    const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.emit('partner_typing', Boolean(isTyping));
     }
@@ -308,20 +413,33 @@ io.on('connection', (socket) => {
   socket.on('stop_chat', () => {
     removeFromQueue(socket.id);
     disconnectPair(socket.id, true);
+    const meta = userMeta.get(socket.id);
+    if (meta) meta.status = 'idle';
   });
 
   socket.on('report_partner', () => {
     const partnerId = activePairs.get(socket.id);
     if (!partnerId) return;
 
-    const partnerSocket = io.sockets.sockets.get(partnerId);
+    const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       const partnerIp = getClientIp(partnerSocket);
+      const partnerMeta = userMeta.get(partnerId);
       const prev = ipReports.get(partnerIp) || { count: 0, bannedUntil: 0 };
       prev.count += 1;
+
+      addModLog(
+        'REPORT',
+        partnerIp,
+        partnerMeta ? partnerMeta.device : 'Unknown',
+        `Reported by stranger (Total reports: ${prev.count})`
+      );
+
       if (prev.count >= 3) {
         prev.bannedUntil = Date.now() + 15 * 60 * 1000;
         prev.count = 0;
+        prev.reason = 'Auto-ban (3 user reports)';
+        addModLog('BAN', partnerIp, 'Auto-Mod', 'Auto-banned 15 min after 3 reports');
       }
       ipReports.set(partnerIp, prev);
     }
@@ -335,9 +453,120 @@ io.on('connection', (socket) => {
     lastMessageTime.delete(socket.id);
     floodTracker.delete(socket.id);
     strikeTracker.delete(socket.id);
+    userMeta.delete(socket.id);
+  });
+});
+
+// ==========================================
+// SECRET ADMIN NAMESPACE (/admin)
+// ==========================================
+const adminNs = io.of('/admin');
+
+adminNs.use((socket, next) => {
+  const adminPass = process.env.ADMIN_PASSWORD;
+  if (!adminPass) {
+    return next(new Error('ADMIN_PASSWORD is not set on Render yet.'));
+  }
+  const provided = socket.handshake.auth && socket.handshake.auth.password;
+  if (provided && provided === adminPass) {
+    return next();
+  }
+  return next(new Error('Wrong password!'));
+});
+
+function buildAdminSnapshot() {
+  const now = Date.now();
+  const users = [];
+  const tagCounts = {};
+
+  for (const meta of userMeta.values()) {
+    users.push({
+      socketId: meta.socketId,
+      ip: meta.ip,
+      device: meta.device,
+      status: meta.status,
+      tags: meta.tags,
+      strikes: strikeTracker.get(meta.socketId) || 0,
+      connectedAt: meta.connectedAt
+    });
+    meta.tags.forEach((tag) => {
+      tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+    });
+  }
+
+  const topTags = Object.entries(tagCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([tag, count]) => ({ tag, count }));
+
+  const bannedIps = [];
+  for (const [ip, rec] of ipReports.entries()) {
+    if (rec.bannedUntil && rec.bannedUntil > now) {
+      bannedIps.push({
+        ip,
+        minsLeft: Math.ceil((rec.bannedUntil - now) / 60000),
+        reason: rec.reason || 'Restricted'
+      });
+    }
+  }
+
+  return {
+    stats: {
+      online: io.of('/').sockets.size,
+      activePairs: Math.floor(activePairs.size / 2),
+      waiting: waitingQueue.length,
+      bannedCount: bannedIps.length,
+      totalConnections,
+      totalMatches,
+      uptimeMins: Math.floor(process.uptime() / 60)
+    },
+    topTags,
+    users,
+    bannedIps,
+    logs: moderationLogs
+  };
+}
+
+function pushAdminState() {
+  if (adminNs.sockets.size > 0) {
+    adminNs.emit('admin_state', buildAdminSnapshot());
+  }
+}
+
+setInterval(pushAdminState, 2500);
+
+adminNs.on('connection', (socket) => {
+  socket.emit('admin_state', buildAdminSnapshot());
+
+  socket.on('kick_user', ({ socketId }) => {
+    if (socketId) {
+      kickSocketById(socketId, 'You were disconnected by a moderator.');
+      pushAdminState();
+    }
+  });
+
+  socket.on('ban_ip', ({ ip, minutes = 60 }) => {
+    if (ip && ip !== 'Unknown') {
+      const mins = Math.max(5, Math.min(Number(minutes) || 60, 1440));
+      banIpAddress(ip, mins, 'Manual Admin Ban');
+      pushAdminState();
+    }
+  });
+
+  socket.on('unban_ip', ({ ip }) => {
+    if (ip && ipReports.has(ip)) {
+      ipReports.delete(ip);
+      addModLog('BAN', ip, 'Admin Action', 'IP unbanned manually');
+      pushAdminState();
+    }
+  });
+
+  socket.on('clear_logs', () => {
+    moderationLogs.length = 0;
+    pushAdminState();
   });
 });
 
 server.listen(PORT, () => {
-  console.log(`Two Strangers server running on port ${PORT}`);
+  console.log(`GolpoGhor server running on port ${PORT}`);
 });
