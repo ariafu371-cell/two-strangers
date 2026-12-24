@@ -3,7 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Two Strangers — Anonymous Chat</title>
+  <title>Two Strangers — Anonymous 1-on-1 Chat</title>
+  <meta name="description" content="Talk to random strangers anonymously in real time. No login, no history. Match by interests in English or Bangla." />
+
+  <!-- Open Graph / Social Share Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Two Strangers — Talk to Someone New" />
+  <meta property="og:description" content="Instant 100% anonymous 1-on-1 text chat. No sign-up required. Add your interests and start chatting now!" />
+  <meta property="og:url" content="https://two-strangers-bd.onrender.com" />
+  <meta name="theme-color" content="#6366f1" />
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='100%25' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='28'%3E2S%3C/text%3E%3C/svg%3E" />
+
   <style>
     :root {
       --bg: #0b0f19;
@@ -46,11 +58,11 @@
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 12px 18px;
+      padding: 12px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       flex-shrink: 0;
     }
 
@@ -59,8 +71,9 @@
       align-items: center;
       gap: 10px;
       font-weight: 800;
-      font-size: 1.15rem;
+      font-size: 1.1rem;
       letter-spacing: -0.3px;
+      cursor: pointer;
     }
 
     .logo-badge {
@@ -71,13 +84,13 @@
       display: grid;
       place-items: center;
       color: #fff;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
     }
 
     .header-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
 
     .online-pill {
@@ -88,7 +101,7 @@
       border: 1px solid var(--border);
       padding: 5px 10px;
       border-radius: 999px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 600;
     }
 
@@ -105,9 +118,9 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 6px 10px;
+      padding: 6px 9px;
       cursor: pointer;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 600;
     }
 
@@ -228,12 +241,25 @@
 
     .primary-btn:hover { background: var(--accent-hover); }
 
-    .rules-note {
-      margin-top: 14px;
-      font-size: 0.76rem;
+    .footer-links {
+      margin-top: 16px;
+      font-size: 0.78rem;
       color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
 
+    .text-link {
+      background: none;
+      border: none;
+      color: #818cf8;
+      cursor: pointer;
+      font-size: 0.78rem;
+      text-decoration: underline;
+    }
+
+    /* CHAT VIEW */
     #chatView {
       flex: 1;
       display: none;
@@ -286,6 +312,11 @@
       font-size: 0.8rem;
       text-align: center;
       margin: 4px 0;
+    }
+
+    .sys-msg.warn {
+      border-color: rgba(245, 158, 11, 0.45);
+      color: var(--warn);
     }
 
     .msg-row {
@@ -347,13 +378,12 @@
       min-width: 86px;
       padding: 11px 12px;
       border-radius: 10px;
-      border: none;
+      border: 1px solid var(--border);
       font-weight: 700;
       font-size: 0.88rem;
       cursor: pointer;
       background: var(--surface-2);
       color: var(--text);
-      border: 1px solid var(--border);
     }
 
     #actionBtn.confirm { background: var(--warn); color: #000; border-color: var(--warn); }
@@ -385,21 +415,87 @@
 
     #sendBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+    /* MODALS & TOAST */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      text-align: left;
+    }
+
+    .modal h2 { font-size: 1.2rem; margin-bottom: 10px; }
+    .modal ul { margin: 10px 0 18px 18px; color: var(--muted); font-size: 0.88rem; line-height: 1.6; }
+    .modal p { color: var(--muted); font-size: 0.88rem; line-height: 1.55; margin-bottom: 14px; }
+
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .sec-btn {
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #10b981;
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      z-index: 200;
+    }
+
+    #toast.show { opacity: 1; }
+
     @media (max-width: 520px) {
-      header { padding: 10px 12px; }
-      .brand span { font-size: 1rem; }
+      header { padding: 10px 10px; }
+      .brand span { font-size: 0.95rem; }
+      .online-pill { padding: 4px 8px; font-size: 0.74rem; }
+      .icon-btn { padding: 5px 7px; font-size: 0.74rem; }
       #actionBtn { min-width: 72px; padding: 11px 8px; font-size: 0.82rem; }
     }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand">
+    <div class="brand" id="homeBtn">
       <div class="logo-badge">2S</div>
       <span>Two Strangers</span>
     </div>
     <div class="header-right">
       <div class="online-pill"><span class="dot"></span><span id="onlineCount">1</span> <span data-i18n="online">Online</span></div>
+      <button class="icon-btn" id="shareBtn" title="Share">🔗</button>
       <button class="icon-btn" id="langBtn">বাংলা</button>
       <button class="icon-btn" id="themeBtn">☀️</button>
     </div>
@@ -425,7 +521,13 @@
       </div>
 
       <button class="primary-btn" id="startBtn" data-i18n="startBtn">Start Chatting</button>
-      <div class="rules-note" data-i18n="rules">Be respectful. You must be 18+ to use this chat.</div>
+
+      <div class="footer-links">
+        <span data-i18n="rules">Be respectful. You must be 18+ to use this chat.</span>
+        <div>
+          <button class="text-link" id="openPrivacyBtn" data-i18n="privacyLink">Terms &amp; Privacy Policy</button>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -445,9 +547,40 @@
     </div>
   </section>
 
+  <!-- 18+ Consent Modal -->
+  <div class="modal-backdrop" id="ageModal">
+    <div class="modal">
+      <h2 data-i18n="ageTitle">Before You Start (18+)</h2>
+      <p data-i18n="ageDesc">To keep Two Strangers safe and enjoyable for everyone, please confirm:</p>
+      <ul>
+        <li data-i18n="rule1">You are at least 18 years old.</li>
+        <li data-i18n="rule2">No harassment, hate speech, or spam links.</li>
+        <li data-i18n="rule3">Never share personal info (phone number, password, address).</li>
+      </ul>
+      <div class="modal-actions">
+        <button class="sec-btn" id="cancelAgeBtn" data-i18n="cancel">Cancel</button>
+        <button class="primary-btn" style="width:auto; padding:10px 16px;" id="confirmAgeBtn" data-i18n="agreeBtn">I'm 18+ &amp; Agree</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Privacy & Terms Modal -->
+  <div class="modal-backdrop" id="privacyModal">
+    <div class="modal">
+      <h2 data-i18n="privacyTitle">Terms &amp; Privacy</h2>
+      <p data-i18n="privacyBody1">Two Strangers does not require registration and does not store your chat history in any database. Messages disappear permanently once the chat ends.</p>
+      <p data-i18n="privacyBody2">IP addresses are temporarily held in memory only for anti-spam and abuse reporting enforcement. Users who receive multiple reports are temporarily restricted.</p>
+      <div class="modal-actions">
+        <button class="primary-btn" style="width:auto; padding:9px 18px;" id="closePrivacyBtn" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast">Link copied!</div>
+
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    const socket = io();
+    const socket = io({ transports: ['websocket', 'polling'] });
 
     const landingView = document.getElementById('landingView');
     const chatView = document.getElementById('chatView');
@@ -464,6 +597,15 @@
     const reportBtn = document.getElementById('reportBtn');
     const langBtn = document.getElementById('langBtn');
     const themeBtn = document.getElementById('themeBtn');
+    const shareBtn = document.getElementById('shareBtn');
+    const homeBtn = document.getElementById('homeBtn');
+    const ageModal = document.getElementById('ageModal');
+    const cancelAgeBtn = document.getElementById('cancelAgeBtn');
+    const confirmAgeBtn = document.getElementById('confirmAgeBtn');
+    const privacyModal = document.getElementById('privacyModal');
+    const openPrivacyBtn = document.getElementById('openPrivacyBtn');
+    const closePrivacyBtn = document.getElementById('closePrivacyBtn');
+    const toast = document.getElementById('toast');
 
     let tags = [];
     let chatState = 'idle';
@@ -479,6 +621,7 @@
         tagsLabel: 'Your Interests (optional, press Enter)',
         startBtn: 'Start Chatting',
         rules: 'Be respectful. You must be 18+ to use this chat.',
+        privacyLink: 'Terms & Privacy Policy',
         report: 'Report',
         send: 'Send',
         searching: 'Looking for someone to chat with...',
@@ -492,7 +635,19 @@
         newChat: 'New Chat',
         you: 'You',
         stranger: 'Stranger',
-        placeholder: 'Type a message...'
+        placeholder: 'Type a message...',
+        ageTitle: 'Before You Start (18+)',
+        ageDesc: 'To keep Two Strangers safe and enjoyable for everyone, please confirm:',
+        rule1: 'You are at least 18 years old.',
+        rule2: 'No harassment, hate speech, or spam links.',
+        rule3: 'Never share personal info (phone number, password, address).',
+        cancel: 'Cancel',
+        agreeBtn: "I'm 18+ & Agree",
+        privacyTitle: 'Terms & Privacy',
+        privacyBody1: 'Two Strangers does not require registration and does not store your chat history in any database. Messages disappear permanently once the chat ends.',
+        privacyBody2: 'IP addresses are temporarily held in memory only for anti-spam and abuse reporting enforcement. Users who receive multiple reports are temporarily restricted.',
+        close: 'Close',
+        copied: 'Site link copied! Share with friends.'
       },
       bn: {
         online: 'অনলাইন',
@@ -501,6 +656,7 @@
         tagsLabel: 'আপনার ইন্টারেস্ট (ঐচ্ছিক, Enter চাপুন)',
         startBtn: 'চ্যাট শুরু করুন',
         rules: 'ভদ্রতা বজায় রাখুন। চ্যাটটি ১৮+ ইউজারদের জন্য।',
+        privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি',
         report: 'রিপোর্ট',
         send: 'পাঠান',
         searching: 'একজন স্ট্রেঞ্জার খোঁজা হচ্ছে...',
@@ -514,11 +670,29 @@
         newChat: 'নতুন চ্যাট',
         you: 'আপনি',
         stranger: 'স্ট্রেঞ্জার',
-        placeholder: 'মেসেজ লিখুন...'
+        placeholder: 'মেসেজ লিখুন...',
+        ageTitle: 'শুরু করার আগে (১৮+)',
+        ageDesc: 'সবার জন্য নিরাপদ পরিবেশ বজায় রাখতে নিচের নিয়মগুলো নিশ্চিত করুন:',
+        rule1: 'আপনার বয়স কমপক্ষে ১৮ বছর।',
+        rule2: 'কোনো গালাগালি, হয়রানি বা স্প্যাম লিংক শেয়ার করবেন না।',
+        rule3: 'নিজের ব্যক্তিগত তথ্য (ফোন নম্বর, ঠিকানা, পাসওয়ার্ড) দেবেন না।',
+        cancel: 'বাতিল',
+        agreeBtn: 'আমি ১৮+ ও সম্মত',
+        privacyTitle: 'নিয়মাবলী ও প্রাইভেসি',
+        privacyBody1: 'এই সাইটে কোনো অ্যাকাউন্ট লাগে না এবং কোনো চ্যাট হিস্টোরি ডাটাবেজে সেভ করা হয় না। চ্যাট শেষ হলেই মেসেজ মুছে যায়।',
+        privacyBody2: 'শুধুমাত্র স্প্যাম ও রিপোর্ট নিয়ন্ত্রণের জন্য সাময়িকভাবে মেমোরিতে IP ট্র্যাক করা হয়। একাধিক রিপোর্ট পেলে ইউজার সাময়িকভাবে ব্লক হন।',
+        close: 'বন্ধ করুন',
+        copied: 'লিংক কপি হয়েছে! বন্ধুদের শেয়ার করুন।'
       }
     };
 
     function t(key) { return i18n[lang][key]; }
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2200);
+    }
 
     function applyLanguage() {
       document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -582,9 +756,9 @@
       btn.addEventListener('click', () => addTag(btn.dataset.tag));
     });
 
-    function addSystemMessage(text) {
+    function addSystemMessage(text, isWarn = false) {
       const div = document.createElement('div');
-      div.className = 'sys-msg';
+      div.className = isWarn ? 'sys-msg warn' : 'sys-msg';
       div.textContent = text;
       messagesEl.appendChild(div);
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -621,7 +795,7 @@
       }
     }
 
-    function startSearch() {
+    function beginSearchNow() {
       if (tagInput.value.trim()) addTag(tagInput.value);
       landingView.style.display = 'none';
       chatView.style.display = 'flex';
@@ -638,10 +812,17 @@
       socket.emit('find_stranger', { tags });
     }
 
+    function startSearch() {
+      if (localStorage.getItem('ts_age_ok') !== '1') {
+        ageModal.classList.add('open');
+        return;
+      }
+      beginSearchNow();
+    }
+
     function sendMessage() {
       const text = msgInput.value.trim();
       if (!text || chatState !== 'connected') return;
-      addChatMessage('you', text);
       socket.emit('send_message', { text });
       socket.emit('typing', false);
       msgInput.value = '';
@@ -650,7 +831,7 @@
 
     function handleActionClick() {
       if (chatState === 'disconnected') {
-        startSearch();
+        beginSearchNow();
         return;
       }
       if (chatState === 'searching') {
@@ -682,6 +863,45 @@
     startBtn.addEventListener('click', startSearch);
     actionBtn.addEventListener('click', handleActionClick);
     sendBtn.addEventListener('click', sendMessage);
+
+    homeBtn.addEventListener('click', () => {
+      if (chatState === 'connected' || chatState === 'searching') {
+        socket.emit('stop_chat');
+      }
+      chatState = 'idle';
+      chatView.style.display = 'none';
+      landingView.style.display = 'flex';
+    });
+
+    confirmAgeBtn.addEventListener('click', () => {
+      localStorage.setItem('ts_age_ok', '1');
+      ageModal.classList.remove('open');
+      beginSearchNow();
+    });
+
+    cancelAgeBtn.addEventListener('click', () => ageModal.classList.remove('open'));
+    openPrivacyBtn.addEventListener('click', () => privacyModal.classList.add('open'));
+    closePrivacyBtn.addEventListener('click', () => privacyModal.classList.remove('open'));
+
+    shareBtn.addEventListener('click', async () => {
+      const shareUrl = window.location.origin;
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Two Strangers — Anonymous Chat',
+            text: 'Come talk to random strangers anonymously!',
+            url: shareUrl
+          });
+          return;
+        } catch (_) {}
+      }
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast(t('copied'));
+      } catch (_) {
+        showToast(shareUrl);
+      }
+    });
 
     msgInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -749,10 +969,18 @@
       msgInput.focus();
     });
 
+    socket.on('message_sent', ({ text }) => {
+      addChatMessage('you', text);
+    });
+
     socket.on('receive_message', ({ text }) => {
       typingIndicator.textContent = '';
       addChatMessage('stranger', text);
       playBeep(520);
+    });
+
+    socket.on('warning_msg', (msg) => {
+      addSystemMessage(msg, true);
     });
 
     socket.on('partner_typing', (isTyping) => {
@@ -776,7 +1004,7 @@
       msgInput.disabled = true;
       sendBtn.disabled = true;
       statusText.textContent = msg;
-      addSystemMessage(msg);
+      addSystemMessage(msg, true);
       updateActionButton();
     });
 
