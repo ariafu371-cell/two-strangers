@@ -523,7 +523,12 @@ io.on('connection', (socket) => {
       partnerSocket.emit('partner_typing', Boolean(isTyping));
     }
   });
-
+socket.on('messages_seen', () => {
+    const partnerId = activePairs.get(socket.id);
+    if (partnerId) {
+      io.to(partnerId).emit('partner_seen');
+    }
+  });
   socket.on('stop_chat', () => {
     removeFromQueue(socket.id);
     disconnectPair(socket.id, true);
