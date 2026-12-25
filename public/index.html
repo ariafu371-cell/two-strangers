@@ -514,7 +514,7 @@
       position: absolute;
       top: 44px;
       right: 0;
-      width: 175px;
+      width: 185px;
       background: var(--surface-solid);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -561,6 +561,70 @@
     #messages::-webkit-scrollbar-track { background: transparent; }
     #messages::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
 
+    /* Searching Radar Animation */
+    .search-radar-wrap {
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 28px 16px;
+      text-align: center;
+      animation: fadeUp 0.25s ease;
+    }
+
+    .radar-rings {
+      position: relative;
+      width: 92px;
+      height: 92px;
+      display: grid;
+      place-items: center;
+    }
+
+    .radar-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      opacity: 0;
+      animation: radarExpand 2.2s cubic-bezier(0.2, 0.7, 0.4, 1) infinite;
+    }
+
+    .radar-ring:nth-child(2) { animation-delay: 0.7s; }
+    .radar-ring:nth-child(3) { animation-delay: 1.4s; }
+
+    @keyframes radarExpand {
+      0% { transform: scale(0.35); opacity: 0.75; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    .radar-core {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--logo-grad);
+      color: #fff;
+      font-weight: 800;
+      font-size: 0.92rem;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(88, 101, 242, 0.3);
+      z-index: 2;
+    }
+
+    .radar-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .radar-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: -10px;
+    }
+
     .sys-msg {
       align-self: center;
       color: var(--muted);
@@ -584,6 +648,36 @@
       color: var(--accent);
       border-radius: 999px;
       padding: 5px 14px;
+    }
+
+    /* Post-chat Save Button */
+    .post-chat-actions {
+      align-self: center;
+      display: flex;
+      gap: 8px;
+      margin-top: 2px;
+      animation: fadeUp 0.2s ease;
+    }
+
+    .save-chat-pill {
+      background: var(--surface);
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.15s ease;
+    }
+
+    .save-chat-pill:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
     }
 
     /* Icebreaker Quick Starters */
@@ -1255,6 +1349,7 @@
         </button>
 
         <div class="more-dropdown" id="moreDropdown">
+          <button class="dropdown-item" id="saveChatMenuBtn" style="display:none;">💾 <span data-i18n="saveChat">Save Chat (.txt)</span></button>
           <button class="dropdown-item" id="menuShareBtn">🔗 <span data-i18n="share">Share GolpoGhor</span></button>
           <button class="dropdown-item" id="menuHomeBtn">🏠 <span data-i18n="backHome">Edit Interests</span></button>
           <button class="dropdown-item danger" id="reportBtn" style="display:none;">🚩 <span data-i18n="report">Report Stranger</span></button>
@@ -1389,6 +1484,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io({ transports: ['websocket', 'polling'] });
+    const BASE_TITLE = 'GolpoGhor — Anonymous 1-on-1 Chat';
 
     const landingHeader = document.getElementById('landingHeader');
     const landingView = document.getElementById('landingView');
@@ -1408,6 +1504,7 @@
     const msgInput = document.getElementById('msgInput');
     const sendBtn = document.getElementById('sendBtn');
     const reportBtn = document.getElementById('reportBtn');
+    const saveChatMenuBtn = document.getElementById('saveChatMenuBtn');
     const moreMenuBtn = document.getElementById('moreMenuBtn');
     const moreDropdown = document.getElementById('moreDropdown');
     const menuShareBtn = document.getElementById('menuShareBtn');
@@ -1453,6 +1550,9 @@
     let typingTimeout = null;
     let autoConnectTimer = null;
     let hasUnread = false;
+    let unreadCount = 0;
+    let titleFlashTimer = null;
+    let chatTranscript = [];
     let myMsgSeq = 0;
     let strangerMsgSeq = 0;
     let lastPartnerAway = false;
@@ -1479,6 +1579,11 @@
         rules: 'Be respectful. You must be 18+ to use this chat.',
         privacyLink: 'Terms & Privacy Policy',
         report: 'Report Stranger',
+        saveChat: 'Save Chat (.txt)',
+        chatSaved: 'Chat saved to your device!',
+        newMessageTab: 'New message',
+        you: 'You',
+        stranger: 'Stranger',
         share: 'Share GolpoGhor',
         shareDesc: 'Invite friends to chat',
         backHome: 'Edit Interests',
@@ -1506,6 +1611,7 @@
           '🤔 Ask me anything'
         ],
         searching: 'Looking for someone...',
+        searchingSub: 'Finding a live match for you',
         connectedStatus: 'Chatting with a stranger',
         connected: 'You are now chatting with a stranger. Say hi!',
         commonPrefix: 'Common interests: ',
@@ -1542,6 +1648,11 @@
         rules: 'ভদ্রতা বজায় রাখুন। চ্যাটটি ১৮+ ইউজারদের জন্য।',
         privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি',
         report: 'রিপোর্ট করুন',
+        saveChat: 'চ্যাট সেভ করুন (.txt)',
+        chatSaved: 'চ্যাট আপনার ডিভাইসে সেভ হয়েছে!',
+        newMessageTab: 'নতুন মেসেজ',
+        you: 'আপনি',
+        stranger: 'স্ট্রেঞ্জার',
         share: 'লিংক শেয়ার করুন',
         shareDesc: 'বন্ধুদের সাথে শেয়ার করুন',
         backHome: 'ইন্টারেস্ট বদলান',
@@ -1569,6 +1680,7 @@
           '🤔 যেকোনো প্রশ্ন করো'
         ],
         searching: 'স্ট্রেঞ্জার খোঁজা হচ্ছে...',
+        searchingSub: 'আপনার জন্য একজন ম্যাচ খোঁজা হচ্ছে',
         connectedStatus: 'স্ট্রেঞ্জারের সাথে চ্যাট চলছে',
         connected: 'একজন স্ট্রেঞ্জারের সাথে কানেক্ট হয়েছেন। হাই বলুন!',
         commonPrefix: 'কমন ইন্টারেস্ট: ',
@@ -1617,6 +1729,83 @@
       setTimeout(() => toast.classList.remove('show'), 2200);
     }
 
+    /* Unread Tab Title Flash */
+    function startUnreadTabAlert() {
+      unreadCount += 1;
+      const alertTitle = `(${unreadCount}) ${t('newMessageTab')} — GolpoGhor`;
+      document.title = alertTitle;
+      if (titleFlashTimer) return;
+      let toggle = false;
+      titleFlashTimer = setInterval(() => {
+        toggle = !toggle;
+        document.title = toggle ? BASE_TITLE : `(${unreadCount}) ${t('newMessageTab')} — GolpoGhor`;
+      }, 1000);
+    }
+
+    function clearUnreadTabAlert() {
+      unreadCount = 0;
+      if (titleFlashTimer) {
+        clearInterval(titleFlashTimer);
+        titleFlashTimer = null;
+      }
+      document.title = BASE_TITLE;
+    }
+
+    /* Save Chat (.txt) locally */
+    function downloadChatTranscript() {
+      moreDropdown.classList.remove('open');
+      if (chatTranscript.length === 0) return;
+      const now = new Date();
+      const header = `GolpoGhor Chat Transcript\nSaved: ${now.toLocaleString()}\n${'-'.repeat(36)}\n\n`;
+      const body = chatTranscript.map((m) => `[${m.time}] ${m.sender}: ${m.text}`).join('\n');
+      const blob = new Blob([header + body + '\n'], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = now.toISOString().slice(0, 16).replace(/[-:T]/g, '');
+      a.href = url;
+      a.download = `golpoghor-chat-${stamp}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(t('chatSaved'));
+    }
+
+    function appendPostChatSaveButton() {
+      if (chatTranscript.length === 0) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'post-chat-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'save-chat-pill';
+      btn.innerHTML = `💾 <span>${t('saveChat')}</span>`;
+      btn.addEventListener('click', downloadChatTranscript);
+      wrap.appendChild(btn);
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    /* Searching Radar Animation */
+    function showSearchRadar() {
+      messagesEl.innerHTML = `
+        <div class="search-radar-wrap" id="searchRadar">
+          <div class="radar-rings">
+            <span class="radar-ring"></span>
+            <span class="radar-ring"></span>
+            <span class="radar-ring"></span>
+            <div class="radar-core">GG</div>
+          </div>
+          <div class="radar-title">${t('searching')}</div>
+          <div class="radar-sub">${t('searchingSub')}</div>
+        </div>
+      `;
+    }
+
+    function removeSearchRadar() {
+      const radar = document.getElementById('searchRadar');
+      if (radar) radar.remove();
+    }
+
     function applyTheme(mode) {
       themeMode = mode;
       localStorage.setItem('gg_theme', mode);
@@ -1648,6 +1837,7 @@
 
     function goHome() {
       clearTimeout(autoConnectTimer);
+      clearUnreadTabAlert();
       if (chatState === 'connected' || chatState === 'searching') {
         socket.emit('stop_chat');
       }
@@ -1677,6 +1867,10 @@
       messagesEl.querySelectorAll('.seen-label').forEach((el) => {
         el.textContent = t('seen');
       });
+      const radarTitle = messagesEl.querySelector('.radar-title');
+      const radarSub = messagesEl.querySelector('.radar-sub');
+      if (radarTitle) radarTitle.textContent = t('searching');
+      if (radarSub) radarSub.textContent = t('searchingSub');
       msgInput.placeholder = t('placeholder');
       langVal.textContent = lang === 'en' ? 'English ›' : 'বাংলা ›';
       if (chatState === 'connected') setStatus('connected', t('connectedStatus'));
@@ -1788,6 +1982,7 @@
     }
 
     document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) clearUnreadTabAlert();
       if (chatState === 'connected') {
         socket.emit('user_presence', document.hidden);
         if (!document.hidden) notifySeenIfVisible();
@@ -1795,6 +1990,7 @@
     });
 
     window.addEventListener('focus', () => {
+      clearUnreadTabAlert();
       if (chatState === 'connected') {
         socket.emit('user_presence', false);
         notifySeenIfVisible();
@@ -1869,6 +2065,14 @@
     function addChatMessage(sender, text) {
       removeIcebreakers();
       const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq;
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      chatTranscript.push({
+        time: timeStr,
+        sender: sender === 'you' ? t('you') : t('stranger'),
+        text
+      });
+      saveChatMenuBtn.style.display = 'flex';
 
       const row = document.createElement('div');
       row.className = `msg-row ${sender}`;
@@ -1880,7 +2084,7 @@
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
       bubble.textContent = text;
-      bubble.title = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      bubble.title = timeStr;
       bubble.addEventListener('click', (e) => {
         e.stopPropagation();
         openReactionBar(row, sender, seq);
@@ -1922,6 +2126,7 @@
 
     function beginSearchNow() {
       clearTimeout(autoConnectTimer);
+      clearUnreadTabAlert();
       if (tagInput.value.trim()) {
         const clean = tagInput.value.trim().slice(0, 20);
         if (!tags.some((x) => x.toLowerCase() === clean.toLowerCase()) && tags.length < 5) {
@@ -1933,9 +2138,10 @@
       landingHeader.style.display = 'none';
       landingView.style.display = 'none';
       chatView.style.display = 'flex';
-      messagesEl.innerHTML = '';
       setTyping(false);
       hasUnread = false;
+      chatTranscript = [];
+      saveChatMenuBtn.style.display = 'none';
       myMsgSeq = 0;
       strangerMsgSeq = 0;
       lastPartnerAway = false;
@@ -1944,7 +2150,7 @@
       setInputsEnabled(false);
       reportBtn.style.display = 'none';
       setStatus('searching', t('searching'));
-      addSystemMessage(t('searching'));
+      showSearchRadar();
       updateActionButton();
       socket.emit('find_stranger', { tags });
     }
@@ -1981,6 +2187,7 @@
       }
       if (chatState === 'searching') {
         socket.emit('stop_chat');
+        removeSearchRadar();
         chatState = 'disconnected';
         confirmStop = false;
         hasUnread = false;
@@ -2001,8 +2208,10 @@
         reportBtn.style.display = 'none';
         setTyping(false);
         closeAllReactionBars();
+        removeIcebreakers();
         setStatus('disconnected', t('youDisconnected'));
         addSystemMessage(t('youDisconnected'), 'pill');
+        appendPostChatSaveButton();
         updateActionButton();
       }
     }
@@ -2036,6 +2245,7 @@
     landingHomeBtn.addEventListener('click', goHome);
     menuHomeBtn.addEventListener('click', goHome);
     editInterestsRow.addEventListener('click', goHome);
+    saveChatMenuBtn.addEventListener('click', downloadChatTranscript);
 
     emojiBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2136,8 +2346,10 @@
       reportBtn.style.display = 'none';
       setTyping(false);
       closeAllReactionBars();
+      removeIcebreakers();
       setStatus('disconnected', 'Reported');
       addSystemMessage('User reported & chat ended.', 'warn');
+      appendPostChatSaveButton();
       updateActionButton();
     });
 
@@ -2149,9 +2361,12 @@
 
     socket.on('matched', ({ commonTags }) => {
       clearTimeout(autoConnectTimer);
+      clearUnreadTabAlert();
       chatState = 'connected';
       confirmStop = false;
       hasUnread = false;
+      chatTranscript = [];
+      saveChatMenuBtn.style.display = 'none';
       myMsgSeq = 0;
       strangerMsgSeq = 0;
       lastPartnerAway = false;
@@ -2179,7 +2394,11 @@
       addChatMessage('stranger', text);
       playBeep(520);
       hasUnread = true;
-      notifySeenIfVisible();
+      if (document.hidden) {
+        startUnreadTabAlert();
+      } else {
+        notifySeenIfVisible();
+      }
     });
 
     socket.on('partner_seen', () => {
@@ -2224,6 +2443,7 @@
       removeIcebreakers();
       setStatus('disconnected', t('disconnected'));
       addSystemMessage(t('disconnected'), 'pill');
+      appendPostChatSaveButton();
       updateActionButton();
 
       if (autoConnect) {
@@ -2234,6 +2454,7 @@
     });
 
     socket.on('system_error', (msg) => {
+      removeSearchRadar();
       chatState = 'disconnected';
       hasUnread = false;
       setInputsEnabled(false);
