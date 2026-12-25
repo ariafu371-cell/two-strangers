@@ -773,9 +773,19 @@ io.on('connection', (socket) => {
     await broadcastPresenceToFriends(cleanGuest);
   });
 
+  socket.on('dm_typing', ({ fromId, toId, isTyping } = {}) => {
+    if (!fromId || !toId) return;
+    const targetSockets = activeSocketsByGuest.get(toId);
+    if (targetSockets) {
+      for (const sid of targetSockets) {
+        io.to(sid).emit('dm_partner_typing', { fromId, isTyping: Boolean(isTyping) });
+      }
+    }
+  });
+
   socket.on('dm_history', async ({ guestId, friendId } = {}) => {
     if (!dbReady || !guestId || !friendId) return;
-    await DirectMessage.updateMany(
+    const res = await DirectMessage.updateMany(
       { fromId: friendId, toId: guestId, seen: false },
       { $set: { seen: true, delivered: true } }
     );
@@ -785,15 +795,33 @@ io.on('connection', (socket) => {
       .lean();
     socket.emit('dm_history_result', { friendId, messages: msgs });
     await pushFriendsPayload(guestId);
+
+    if (res.modifiedCount > 0) {
+      const friendSockets = activeSocketsByGuest.get(friendId);
+      if (friendSockets) {
+        for (const sid of friendSockets) {
+          io.to(sid).emit('dm_seen_update', { byId: guestId });
+        }
+      }
+    }
   });
 
   socket.on('dm_mark_seen', async ({ guestId: gid, friendId } = {}) => {
     if (!dbReady || !gid || !friendId) return;
-    await DirectMessage.updateMany(
+    const res = await DirectMessage.updateMany(
       { fromId: friendId, toId: gid, seen: false },
       { $set: { seen: true, delivered: true } }
     );
     await pushFriendsPayload(gid);
+
+    if (res.modifiedCount > 0) {
+      const friendSockets = activeSocketsByGuest.get(friendId);
+      if (friendSockets) {
+        for (const sid of friendSockets) {
+          io.to(sid).emit('dm_seen_update', { byId: gid });
+        }
+      }
+    }
   });
 
   socket.on('dm_send', async ({ fromId, toId, text } = {}) => {
