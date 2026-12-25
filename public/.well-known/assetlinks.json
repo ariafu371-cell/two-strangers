@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.two_strangers_bd.twa",
+        "sha256_cert_fingerprints": ["46:06:FD:8F:D9:9A:AF:3C:6D:F7:C1:37:AA:73:77:29:E1:B2:31:22:1F:33:CC:BC:79:2D:22:B6:38:41:55:5E"]
+      }
+    }]
