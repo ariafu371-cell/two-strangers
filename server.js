@@ -29,8 +29,11 @@ let waitingQueue = [];
 const activePairs = new Map();
 const socketToRoom = new Map();
 const activeRooms = new Map();
-const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন ট্র্যাক করার জন্য
-const photoEnabledRooms = new Set(); // ছবি পারমিশন ট্র্যাক করার জন্য
+const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন
+const photoEnabledRooms = new Set(); // ছবি পারমিশন
+const activeGames = new Map(); // Tic-Tac-Toe গেম স্টেট
+const privateRooms = new Map(); // সিক্রেট কোড -> { hostId, createdAt }
+const socketToGroup = new Map(); // socketId -> { roomKey, nickname }
 const lastMessageTime = new Map();
 const floodTracker = new Map();
 const strikeTracker = new Map();
@@ -39,6 +42,72 @@ const userMeta = new Map();
 const ipGeoCache = new Map();
 const moderationLogs = [];
 const liveFeed = [];
+
+// পাবলিক গ্রুপ রুমসমূহ
+const GROUP_ROOMS = {
+  adda: { key: 'adda', nameEn: 'Late Night Adda', nameBn: 'রাতের আড্ডা' },
+  cricket: { key: 'cricket', nameEn: 'Cricket Fan Club', nameBn: 'ক্রিকেট আড্ডা' },
+  anime: { key: 'anime', nameEn: 'Anime & Manga', nameBn: 'অ্যানিমে জোন' },
+  study: { key: 'study', nameEn: 'Study & Career', nameBn: 'পড়াশোনা ও ক্যারিয়ার' }
+};
+
+const groupHistory = {
+  adda: [],
+  cricket: [],
+  anime: [],
+  study: []
+};
+
+// Truth or Dare প্রশ্ন তালিকা (EN + BN)
+const TOD_DATA = {
+  en: {
+    truth: [
+      'What is the most embarrassing thing you have ever done?',
+      'Have you ever lied to get out of plans with friends?',
+      'What is a secret talent nobody knows about you?',
+      'Who was your very first crush?',
+      'What is the weirdest dream you still remember?',
+      'If you could read one person’s mind for a day, who would it be?',
+      'What is the last thing you searched on Google?',
+      'Have you ever pretended to be sick to skip class or work?',
+      'What is one habit you really want to quit?',
+      'What is the funniest rumor you have heard about yourself?'
+    ],
+    dare: [
+      'Type your next message with your eyes closed!',
+      'Send a voice note humming your favorite song (or type the lyrics)!',
+      'Describe your day using only 5 emojis.',
+      'Write a 2-line poem about the stranger you are talking to.',
+      'Give yourself a funny superhero name and explain your superpower.',
+      'Type the next 3 messages without using the letter "e".',
+      'Recommend a movie or song that everyone MUST watch/listen to.',
+      'Tell a joke—if it is bad, you owe another one!'
+    ]
+  },
+  bn: {
+    truth: [
+      'জীবনের সবচেয়ে বিব্রতকর ঘটনা কোনটা ছিল?',
+      'বন্ধুদের সাথে দেখা না করার জন্য কখনো মিথ্যা অজুহাত দিয়েছো?',
+      'তোমার এমন কোনো গোপন ট্যালেন্ট আছে যেটা কেউ জানে না?',
+      'তোমার প্রথম ক্রাশ কে ছিল?',
+      'সবচেয়ে অদ্ভুত কোন স্বপ্নটা এখনো মনে আছে?',
+      'গুগলে শেষ কী সার্চ করেছো সত্যি করে বলো!',
+      'ক্লাস বা অফিস ফাঁকি দেওয়ার জন্য কখনো অসুস্থতার ভান করেছো?',
+      'তোমার কোন একটা অভ্যাস তুমি একদম বদলে ফেলতে চাও?',
+      'রাত ৩টার সময় জেগে থাকলে সাধারণত কী করো?',
+      'নিজের ব্যাপারে শোনা সবচেয়ে মজার গুজব কোনটা?'
+    ],
+    dare: [
+      'চোখ বন্ধ করে পরের মেসেজটা টাইপ করে পাঠাও!',
+      'শুধু ৫টা ইমোজি দিয়ে আজকের দিনটা বর্ণনা করো।',
+      'সামনের স্ট্রেঞ্জারকে নিয়ে ২ লাইনের একটা মজার ছড়া লেখো!',
+      'নিজের একটা মজার সুপারহিরো নাম আর সুপারপাওয়ার বলো।',
+      'তোমার প্রিয় একটা গানের ২ লাইন লিখে পাঠাও (অথবা ভয়েসে গুনগুন করে শোনাও)!',
+      'একটা জোকস বলো—হাসি না পেলে আরেকটা বলতে হবে!',
+      'পরের ২টা মেসেজ একদম শুদ্ধ সাধু ভাষায় লেখো!'
+    ]
+  }
+};
 
 let roomCounter = 0;
 let totalConnections = 0;
@@ -187,6 +256,82 @@ function isIpBanned(ip) {
   return Boolean(rec && rec.bannedUntil && Date.now() < rec.bannedUntil);
 }
 
+// Group counts helper
+function getGroupCounts() {
+  const counts = {};
+  for (const key of Object.keys(GROUP_ROOMS)) {
+    const room = io.of('/').adapter.rooms.get(`group:${key}`);
+    counts[key] = room ? room.size : 0;
+  }
+  return counts;
+}
+
+function broadcastGroupCounts() {
+  io.of('/').emit('group_counts', getGroupCounts());
+}
+
+function removeFromPrivateRooms(socketId) {
+  for (const [code, info] of privateRooms.entries()) {
+    if (info.hostId === socketId) {
+      privateRooms.delete(code);
+    }
+  }
+}
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return privateRooms.has(code) ? generateRoomCode() : code;
+}
+
+function leaveGroupRoom(socket, notify = true) {
+  const info = socketToGroup.get(socket.id);
+  if (!info) return;
+
+  const { roomKey, nickname } = info;
+  socket.leave(`group:${roomKey}`);
+  socketToGroup.delete(socket.id);
+
+  const meta = userMeta.get(socket.id);
+  if (meta && meta.status === 'group') {
+    meta.status = 'idle';
+    meta.roomId = null;
+  }
+
+  if (notify) {
+    io.to(`group:${roomKey}`).emit('group_system', {
+      type: 'leave',
+      nickname,
+      count: getGroupCounts()[roomKey]
+    });
+  }
+  broadcastGroupCounts();
+  scheduleAdminPush();
+}
+
+// Tic-Tac-Toe Win Checker
+const TTT_WIN_LINES = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6]
+];
+
+function checkTttWinner(board) {
+  for (const line of TTT_WIN_LINES) {
+    const [a, b, c] = line;
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+      return { winner: board[a], winLine: line };
+    }
+  }
+  if (board.every((cell) => cell !== '')) {
+    return { winner: 'DRAW', winLine: null };
+  }
+  return { winner: null, winLine: null };
+}
+
 // Broadcast real user count (excluding /admin)
 let lastBroadcastCount = -1;
 setInterval(() => {
@@ -208,6 +353,9 @@ setInterval(() => {
   for (const [id, data] of floodTracker.entries()) {
     if (now - data.windowStart > 60000) floodTracker.delete(id);
   }
+  for (const [code, info] of privateRooms.entries()) {
+    if (now - info.createdAt > 20 * 60 * 1000) privateRooms.delete(code);
+  }
 }, 30 * 60 * 1000);
 
 function removeFromQueue(socketId) {
@@ -225,8 +373,9 @@ function disconnectPair(socketId, notifyPartner = true) {
   const roomId = socketToRoom.get(socketId);
   if (roomId) {
     activeRooms.delete(roomId);
-    voiceEnabledRooms.delete(roomId); // চ্যাট শেষ হলে ভয়েস পারমিশন রিসেট
-    photoEnabledRooms.delete(roomId); // চ্যাট শেষ হলে ছবি পারমিশন রিসেট
+    voiceEnabledRooms.delete(roomId);
+    photoEnabledRooms.delete(roomId);
+    activeGames.delete(roomId);
     socketToRoom.delete(socketId);
     socketToRoom.delete(partnerId);
   }
@@ -257,12 +406,14 @@ function disconnectPair(socketId, notifyPartner = true) {
   scheduleAdminPush();
 }
 
-function pairUsers(socketA, socketB, commonTags = []) {
+function pairUsers(socketA, socketB, commonTags = [], isPrivate = false) {
   removeFromQueue(socketA.id);
   removeFromQueue(socketB.id);
+  removeFromPrivateRooms(socketA.id);
+  removeFromPrivateRooms(socketB.id);
 
   roomCounter += 1;
-  const roomId = `Room #${roomCounter}`;
+  const roomId = isPrivate ? `Private #${roomCounter}` : `Room #${roomCounter}`;
 
   activePairs.set(socketA.id, socketB.id);
   activePairs.set(socketB.id, socketA.id);
@@ -292,8 +443,8 @@ function pairUsers(socketA, socketB, commonTags = []) {
     metaB.roomId = roomId;
   }
 
-  socketA.emit('matched', { commonTags });
-  socketB.emit('matched', { commonTags });
+  socketA.emit('matched', { commonTags, isPrivate });
+  socketB.emit('matched', { commonTags, isPrivate });
   scheduleAdminPush();
 }
 
@@ -335,7 +486,7 @@ function findMatch(socket, tags, allowRandomFallback = false) {
     const matchEntry = waitingQueue[bestIndex];
     const partnerSocket = io.of('/').sockets.get(matchEntry.socketId);
     if (partnerSocket) {
-      pairUsers(socket, partnerSocket, sharedTags);
+      pairUsers(socket, partnerSocket, sharedTags, false);
       return;
     }
   }
@@ -364,6 +515,8 @@ function kickSocketById(socketId, reason = 'Disconnected by moderator.') {
   const target = io.of('/').sockets.get(socketId);
   if (!target) return false;
   removeFromQueue(socketId);
+  removeFromPrivateRooms(socketId);
+  leaveGroupRoom(target, true);
   disconnectPair(socketId, true);
   target.emit('system_error', reason);
   setTimeout(() => target.disconnect(true), 200);
@@ -403,8 +556,12 @@ io.on('connection', (socket) => {
   });
 
   socket.emit('online_count', io.of('/').sockets.size);
+  socket.emit('group_counts', getGroupCounts());
   scheduleAdminPush();
 
+  // ------------------------------------------
+  // 1-ON-1 RANDOM MATCHING
+  // ------------------------------------------
   socket.on('find_stranger', (data = {}) => {
     const record = ipReports.get(clientIp);
     if (record && record.bannedUntil && Date.now() < record.bannedUntil) {
@@ -413,6 +570,8 @@ io.on('connection', (socket) => {
       return;
     }
 
+    leaveGroupRoom(socket, true);
+    removeFromPrivateRooms(socket.id);
     disconnectPair(socket.id, true);
     removeFromQueue(socket.id);
 
@@ -434,6 +593,218 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
+  // ------------------------------------------
+  // PRIVATE ROOM (SECRET CODE)
+  // ------------------------------------------
+  socket.on('create_private_room', () => {
+    const record = ipReports.get(clientIp);
+    if (record && record.bannedUntil && Date.now() < record.bannedUntil) {
+      const minsLeft = Math.ceil((record.bannedUntil - Date.now()) / 60000);
+      socket.emit('private_room_error', `Temporary restriction active. Try again in ${minsLeft} min.`);
+      return;
+    }
+
+    leaveGroupRoom(socket, true);
+    disconnectPair(socket.id, true);
+    removeFromQueue(socket.id);
+    removeFromPrivateRooms(socket.id);
+
+    const code = generateRoomCode();
+    privateRooms.set(code, { hostId: socket.id, createdAt: Date.now() });
+
+    const meta = userMeta.get(socket.id);
+    if (meta) {
+      meta.status = 'searching';
+      meta.roomId = `Private Wait (${code})`;
+    }
+
+    socket.emit('private_room_created', { code });
+    scheduleAdminPush();
+  });
+
+  socket.on('join_private_room', (data = {}) => {
+    const record = ipReports.get(clientIp);
+    if (record && record.bannedUntil && Date.now() < record.bannedUntil) {
+      const minsLeft = Math.ceil((record.bannedUntil - Date.now()) / 60000);
+      socket.emit('private_room_error', `Temporary restriction active. Try again in ${minsLeft} min.`);
+      return;
+    }
+
+    const code = String(data.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code || !privateRooms.has(code)) {
+      socket.emit('private_room_error', 'Invalid or expired room code!');
+      return;
+    }
+
+    const roomInfo = privateRooms.get(code);
+    if (roomInfo.hostId === socket.id) {
+      socket.emit('private_room_error', 'You cannot join your own room!');
+      return;
+    }
+
+    const hostSocket = io.of('/').sockets.get(roomInfo.hostId);
+    if (!hostSocket || !hostSocket.connected) {
+      privateRooms.delete(code);
+      socket.emit('private_room_error', 'Room host disconnected.');
+      return;
+    }
+
+    leaveGroupRoom(socket, true);
+    disconnectPair(socket.id, true);
+    removeFromQueue(socket.id);
+    removeFromPrivateRooms(socket.id);
+    privateRooms.delete(code);
+
+    pairUsers(hostSocket, socket, [`🔐 ${code}`], true);
+  });
+
+  // ------------------------------------------
+  // PUBLIC GROUP ROOMS
+  // ------------------------------------------
+  socket.on('join_group', (data = {}) => {
+    const record = ipReports.get(clientIp);
+    if (record && record.bannedUntil && Date.now() < record.bannedUntil) {
+      const minsLeft = Math.ceil((record.bannedUntil - Date.now()) / 60000);
+      socket.emit('system_error', `Temporary restriction active. Try again in ${minsLeft} min.`);
+      return;
+    }
+
+    const roomKey = String(data.roomKey || '').trim().toLowerCase();
+    if (!GROUP_ROOMS[roomKey]) return;
+
+    disconnectPair(socket.id, true);
+    removeFromQueue(socket.id);
+    removeFromPrivateRooms(socket.id);
+    leaveGroupRoom(socket, true);
+
+    let nickname = String(data.nickname || '').trim().slice(0, 18);
+    if (!nickname || containsBlockedContent(nickname) || linkRegex.test(nickname)) {
+      nickname = `Guest_${Math.floor(100 + Math.random() * 900)}`;
+    }
+
+    socket.join(`group:${roomKey}`);
+    socketToGroup.set(socket.id, { roomKey, nickname });
+
+    const meta = userMeta.get(socket.id);
+    if (meta) {
+      meta.status = 'group';
+      meta.roomId = `Group: ${GROUP_ROOMS[roomKey].nameEn}`;
+    }
+
+    const count = getGroupCounts()[roomKey];
+    socket.emit('group_joined', {
+      roomKey,
+      nickname,
+      count,
+      history: groupHistory[roomKey] || []
+    });
+
+    socket.to(`group:${roomKey}`).emit('group_system', {
+      type: 'join',
+      nickname,
+      count
+    });
+
+    broadcastGroupCounts();
+    scheduleAdminPush();
+  });
+
+  socket.on('leave_group', () => {
+    leaveGroupRoom(socket, true);
+  });
+
+  socket.on('send_group_message', (data = {}) => {
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
+    const info = socketToGroup.get(socket.id);
+    if (!info) return;
+
+    const now = Date.now();
+    const last = lastMessageTime.get(socket.id) || 0;
+    if (now - last < 450) return;
+    lastMessageTime.set(socket.id, now);
+
+    const flood = floodTracker.get(socket.id) || { count: 0, windowStart: now };
+    if (now - flood.windowStart > 10000) {
+      flood.count = 1;
+      flood.windowStart = now;
+    } else {
+      flood.count += 1;
+    }
+    floodTracker.set(socket.id, flood);
+
+    if (flood.count > 10) {
+      socket.emit('group_warning', 'Slow down! Please avoid spamming.');
+      return;
+    }
+
+    const rawText = String(data.text || '').trim().slice(0, 600);
+    if (!rawText) return;
+
+    if (linkRegex.test(rawText)) {
+      socket.emit('group_warning', 'Links are blocked for safety.');
+      addModLog('LINK', clientIp, device, `[Group] Blocked link: "${rawText.slice(0, 60)}"`);
+      return;
+    }
+
+    if (containsBlockedContent(rawText)) {
+      const strikes = (strikeTracker.get(socket.id) || 0) + 1;
+      strikeTracker.set(socket.id, strikes);
+      addModLog('NSFW', clientIp, device, `[Group] Strike ${strikes}/3 — "${rawText.slice(0, 50)}"`);
+      if (strikes >= 3) {
+        leaveGroupRoom(socket, true);
+        socket.emit('group_kicked', 'Removed from group due to repeated inappropriate words.');
+      } else {
+        socket.emit('group_warning', `18+ or inappropriate words are not allowed! (Warning ${strikes}/3)`);
+      }
+      return;
+    }
+
+    let replyTo = null;
+    if (data.replyTo && typeof data.replyTo.text === 'string') {
+      replyTo = {
+        nickname: String(data.replyTo.nickname || 'User').slice(0, 18),
+        text: String(data.replyTo.text).trim().slice(0, 100)
+      };
+    }
+
+    totalMessages += 1;
+
+    const payload = {
+      id: `${now}-${Math.random().toString(36).slice(2, 6)}`,
+      senderId: socket.id,
+      nickname: info.nickname,
+      text: rawText,
+      replyTo,
+      time: now
+    };
+
+    const hist = groupHistory[info.roomKey];
+    if (hist) {
+      hist.push(payload);
+      if (hist.length > 35) hist.shift();
+    }
+
+    liveFeed.unshift({
+      time: now,
+      roomId: `Group:${info.roomKey}`,
+      senderLabel: info.nickname,
+      ip: clientIp,
+      device,
+      text: rawText
+    });
+    if (liveFeed.length > 80) liveFeed.pop();
+
+    io.to(`group:${info.roomKey}`).emit('group_message', payload);
+    scheduleAdminPush();
+  });
+
+  // ------------------------------------------
+  // 1-ON-1 TEXT MESSAGE (WITH REPLY SUPPORT)
+  // ------------------------------------------
   socket.on('send_message', (data = {}) => {
     if (isIpBanned(clientIp)) {
       kickSocketById(socket.id, 'Your access is temporarily restricted.');
@@ -488,9 +859,17 @@ io.on('connection', (socket) => {
       return;
     }
 
+    let senderReply = null;
+    let partnerReply = null;
+    if (data.replyTo && typeof data.replyTo.text === 'string' && data.replyTo.text.trim()) {
+      const rText = data.replyTo.text.trim().slice(0, 120);
+      const targetOwner = data.replyTo.owner === 'you' ? 'you' : 'stranger';
+      senderReply = { owner: targetOwner, text: rText };
+      partnerReply = { owner: targetOwner === 'you' ? 'stranger' : 'you', text: rText };
+    }
+
     totalMessages += 1;
 
-    // Save message to active room & live admin feed
     const roomId = socketToRoom.get(socket.id) || 'Room';
     const room = activeRooms.get(roomId);
     const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
@@ -511,17 +890,148 @@ io.on('connection', (socket) => {
     liveFeed.unshift(msgEntry);
     if (liveFeed.length > 80) liveFeed.pop();
 
-    socket.emit('message_sent', { text: rawText });
+    socket.emit('message_sent', { text: rawText, replyTo: senderReply });
     const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
-      partnerSocket.emit('receive_message', { text: rawText });
+      partnerSocket.emit('receive_message', { text: rawText, replyTo: partnerReply });
     }
     scheduleAdminPush();
   });
 
-  // ==========================================
+  // ------------------------------------------
+  // TRUTH OR DARE (🎲)
+  // ------------------------------------------
+  socket.on('trigger_tod', (data = {}) => {
+    const partnerId = activePairs.get(socket.id);
+    if (!partnerId) return;
+
+    const now = Date.now();
+    const last = lastMessageTime.get(socket.id) || 0;
+    if (now - last < 1200) return;
+    lastMessageTime.set(socket.id, now);
+
+    const langKey = data.lang === 'bn' ? 'bn' : 'en';
+    let mode = data.mode === 'truth' || data.mode === 'dare' ? data.mode : (Math.random() < 0.5 ? 'truth' : 'dare');
+    const pool = TOD_DATA[langKey][mode];
+    const prompt = pool[Math.floor(Math.random() * pool.length)];
+
+    socket.emit('tod_prompt', { mode, prompt, by: 'you' });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('tod_prompt', { mode, prompt, by: 'stranger' });
+    }
+  });
+
+  // ------------------------------------------
+  // MINI-GAME: TIC-TAC-TOE (❌⭕)
+  // ------------------------------------------
+  socket.on('ttt_invite', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('ttt_invite_received');
+    }
+  });
+
+  socket.on('ttt_accept', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    const game = {
+      board: Array(9).fill(''),
+      xPlayer: partnerId, // যে ইনভাইট করেছে সে X (প্রথম চাল)
+      oPlayer: socket.id,
+      turn: partnerId
+    };
+    activeGames.set(roomId, game);
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('ttt_start', { board: game.board, yourSymbol: 'X', yourTurn: true });
+    }
+    socket.emit('ttt_start', { board: game.board, yourSymbol: 'O', yourTurn: false });
+  });
+
+  socket.on('ttt_decline', () => {
+    const partnerId = activePairs.get(socket.id);
+    if (!partnerId) return;
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('ttt_declined');
+    }
+  });
+
+  socket.on('ttt_move', (data = {}) => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    const game = activeGames.get(roomId);
+    if (!game || game.turn !== socket.id) return;
+
+    const idx = Number(data.index);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 8 || game.board[idx] !== '') return;
+
+    const symbol = game.xPlayer === socket.id ? 'X' : 'O';
+    game.board[idx] = symbol;
+
+    const { winner, winLine } = checkTttWinner(game.board);
+    game.turn = winner ? null : partnerId;
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    socket.emit('ttt_update', {
+      board: game.board,
+      yourTurn: false,
+      winner,
+      winLine
+    });
+    if (partnerSocket) {
+      partnerSocket.emit('ttt_update', {
+        board: game.board,
+        yourTurn: !winner,
+        winner,
+        winLine
+      });
+    }
+  });
+
+  socket.on('ttt_rematch', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    const game = {
+      board: Array(9).fill(''),
+      xPlayer: socket.id,
+      oPlayer: partnerId,
+      turn: socket.id
+    };
+    activeGames.set(roomId, game);
+
+    socket.emit('ttt_start', { board: game.board, yourSymbol: 'X', yourTurn: true });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('ttt_start', { board: game.board, yourSymbol: 'O', yourTurn: false });
+    }
+  });
+
+  socket.on('ttt_close', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (roomId) activeGames.delete(roomId);
+    if (partnerId) {
+      const partnerSocket = io.of('/').sockets.get(partnerId);
+      if (partnerSocket) partnerSocket.emit('ttt_closed');
+    }
+  });
+
+  // ------------------------------------------
   // VOICE MESSAGE EVENTS (PERMISSION GATED)
-  // ==========================================
+  // ------------------------------------------
   socket.on('voice_request', () => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -619,9 +1129,9 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // ==========================================
+  // ------------------------------------------
   // PHOTO SHARING EVENTS (PERMISSION GATED)
-  // ==========================================
+  // ------------------------------------------
   socket.on('photo_request', () => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -751,6 +1261,7 @@ io.on('connection', (socket) => {
 
   socket.on('stop_chat', () => {
     removeFromQueue(socket.id);
+    removeFromPrivateRooms(socket.id);
     disconnectPair(socket.id, true);
     const meta = userMeta.get(socket.id);
     if (meta) {
@@ -792,6 +1303,8 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     removeFromQueue(socket.id);
+    removeFromPrivateRooms(socket.id);
+    leaveGroupRoom(socket, true);
     disconnectPair(socket.id, true);
     lastMessageTime.delete(socket.id);
     floodTracker.delete(socket.id);
