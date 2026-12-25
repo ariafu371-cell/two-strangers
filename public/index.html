@@ -401,7 +401,7 @@
     }
 
     /* ========================================
-       CHAT VIEW (TwoStrangers-style Minimal Floating UI)
+       CHAT VIEW (Minimal Floating UI)
        ======================================== */
     #chatView {
       flex: 1;
@@ -586,10 +586,43 @@
       padding: 5px 14px;
     }
 
+    /* Icebreaker Quick Starters */
+    .icebreakers {
+      align-self: center;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      margin: 6px 0 4px;
+      max-width: 92%;
+      animation: fadeUp 0.25s ease;
+    }
+
+    .ice-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.15s ease;
+    }
+
+    .ice-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    /* Message Rows & Reactions */
     .msg-row {
       display: flex;
       flex-direction: column;
       max-width: 78%;
+      position: relative;
       animation: msgIn 0.16s ease;
     }
 
@@ -601,6 +634,12 @@
     .msg-row.you { align-self: flex-end; align-items: flex-end; }
     .msg-row.stranger { align-self: flex-start; align-items: flex-start; }
 
+    .bubble-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+    }
+
     .bubble {
       padding: 10px 16px;
       border-radius: 20px;
@@ -609,7 +648,12 @@
       word-wrap: break-word;
       white-space: pre-wrap;
       box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      user-select: text;
+      transition: transform 0.12s ease;
     }
+
+    .bubble:active { transform: scale(0.98); }
 
     .msg-row.you .bubble {
       background: var(--you-bg);
@@ -622,6 +666,65 @@
       color: var(--stranger-text);
       border: 1px solid var(--stranger-border);
       border-bottom-left-radius: 6px;
+    }
+
+    .reaction-badge {
+      position: absolute;
+      bottom: -10px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 6px;
+      font-size: 0.78rem;
+      line-height: 1.3;
+      box-shadow: var(--shadow-sm);
+      pointer-events: none;
+      animation: popIn 0.16s ease;
+    }
+
+    .msg-row.you .reaction-badge { left: 8px; }
+    .msg-row.stranger .reaction-badge { right: 8px; }
+    .msg-row.has-reaction { margin-bottom: 10px; }
+
+    @keyframes popIn {
+      from { transform: scale(0.7); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    /* Floating Reaction Bar */
+    .reaction-bar {
+      position: absolute;
+      top: -40px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 6px;
+      display: flex;
+      gap: 2px;
+      box-shadow: var(--shadow);
+      z-index: 35;
+      animation: popIn 0.14s ease;
+    }
+
+    .msg-row.you .reaction-bar { right: 0; }
+    .msg-row.stranger .reaction-bar { left: 0; }
+
+    .react-opt {
+      width: 30px;
+      height: 30px;
+      border: none;
+      background: transparent;
+      border-radius: 50%;
+      font-size: 1rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: transform 0.12s, background 0.12s;
+    }
+
+    .react-opt:hover {
+      background: var(--surface-2);
+      transform: scale(1.22);
     }
 
     .seen-label {
@@ -665,17 +768,58 @@
       40% { transform: translateY(-4px); opacity: 1; }
     }
 
-    /* Floating Bottom Input Pill Bar */
+    /* Floating Bottom Input Pill Bar + Emoji Picker */
+    .controls-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .emoji-picker {
+      position: absolute;
+      bottom: calc(100% + 10px);
+      left: 72px;
+      width: 280px;
+      max-width: calc(100vw - 32px);
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 10px;
+      display: none;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      box-shadow: var(--shadow);
+      z-index: 40;
+      animation: popIn 0.15s ease;
+    }
+
+    .emoji-picker.open { display: grid; }
+
+    .emoji-item {
+      height: 36px;
+      border: none;
+      background: transparent;
+      border-radius: 10px;
+      font-size: 1.22rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background 0.12s, transform 0.12s;
+    }
+
+    .emoji-item:hover {
+      background: var(--surface-2);
+      transform: scale(1.15);
+    }
+
     .chat-controls {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 7px 8px;
       display: flex;
-      gap: 8px;
+      gap: 7px;
       align-items: center;
       box-shadow: var(--shadow);
-      flex-shrink: 0;
     }
 
     #actionBtn {
@@ -697,16 +841,49 @@
     #actionBtn.confirm { background: var(--warn); color: #000; }
     #actionBtn.new-chat { background: var(--accent); color: #fff; }
 
-    #msgInput {
+    .input-pill-box {
       flex: 1;
       height: 40px;
-      padding: 0 12px;
-      border-radius: 999px;
-      border: none;
       background: var(--surface-2);
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px 0 6px;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    #emojiBtn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 1.15rem;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      transition: background 0.15s, transform 0.12s;
+    }
+
+    #emojiBtn:hover:not(:disabled) {
+      background: var(--border);
+      transform: scale(1.06);
+    }
+
+    #emojiBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    #msgInput {
+      flex: 1;
+      height: 100%;
+      border: none;
+      background: transparent;
       color: var(--text);
       font-size: 0.93rem;
       outline: none;
+      min-width: 0;
     }
 
     #msgInput:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -800,7 +977,6 @@
       place-items: center;
     }
 
-    /* Light / Dark / Auto Segmented Control */
     .theme-segment {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -885,7 +1061,6 @@
       white-space: nowrap;
     }
 
-    /* Toggle Switch */
     .switch {
       position: relative;
       width: 42px;
@@ -989,6 +1164,7 @@
       #chatView { padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
       .floating-chat-header { border-radius: 16px; padding: 9px 12px; }
       .msg-row { max-width: 85%; }
+      .emoji-picker { left: 8px; }
       .card { padding: 24px 18px 20px; border-radius: 22px; }
       .card h1 { font-size: 1.5rem; }
       .settings-drawer { top: 10px; right: 10px; bottom: 10px; }
@@ -996,7 +1172,7 @@
   </style>
 </head>
 <body>
-  <!-- Landing Header (hidden automatically when chatting) -->
+  <!-- Landing Header -->
   <header id="landingHeader">
     <div class="brand" id="landingHomeBtn">
       <div class="logo-badge">GG</div>
@@ -1055,7 +1231,7 @@
     </div>
   </main>
 
-  <!-- CHAT VIEW (Minimal Floating Layout) -->
+  <!-- CHAT VIEW -->
   <section id="chatView">
     <div class="floating-chat-header">
       <div class="chat-header-left" id="chatHomeBtn" title="Back to Home">
@@ -1089,12 +1265,18 @@
     <div id="messages"></div>
     <div id="typingIndicator"></div>
 
-    <div class="chat-controls">
-      <button id="actionBtn">Stop</button>
-      <input type="text" id="msgInput" placeholder="Type a message..." autocomplete="off" disabled />
-      <button id="sendBtn" disabled title="Send">
-        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-      </button>
+    <div class="controls-wrap">
+      <div class="emoji-picker" id="emojiPicker"></div>
+      <div class="chat-controls">
+        <button id="actionBtn">Stop</button>
+        <div class="input-pill-box">
+          <button type="button" id="emojiBtn" title="Emoji" disabled>😊</button>
+          <input type="text" id="msgInput" placeholder="Type a message..." autocomplete="off" disabled />
+        </div>
+        <button id="sendBtn" disabled title="Send">
+          <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+        </button>
+      </div>
     </div>
   </section>
 
@@ -1221,6 +1403,8 @@
     const statusDot = document.getElementById('statusDot');
     const typingIndicator = document.getElementById('typingIndicator');
     const actionBtn = document.getElementById('actionBtn');
+    const emojiBtn = document.getElementById('emojiBtn');
+    const emojiPicker = document.getElementById('emojiPicker');
     const msgInput = document.getElementById('msgInput');
     const sendBtn = document.getElementById('sendBtn');
     const reportBtn = document.getElementById('reportBtn');
@@ -1255,12 +1439,23 @@
     const closePrivacyBtn = document.getElementById('closePrivacyBtn');
     const toast = document.getElementById('toast');
 
+    const POPULAR_EMOJIS = [
+      '😀','😂','🥰','😍','😎','🤔',
+      '😮','😢','😭','😡','👍','👏',
+      '❤️','🔥','✨','🎉','🙏','💯',
+      '🤝','👀','💀','🫶','🎵','☕'
+    ];
+    const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '👍'];
+
     let tags = [];
     let chatState = 'idle';
     let confirmStop = false;
     let typingTimeout = null;
     let autoConnectTimer = null;
     let hasUnread = false;
+    let myMsgSeq = 0;
+    let strangerMsgSeq = 0;
+    let lastPartnerAway = false;
 
     let lang = localStorage.getItem('gg_lang') || 'en';
     let themeMode = localStorage.getItem('gg_theme') || 'light';
@@ -1302,6 +1497,14 @@
         language: 'Language',
         helpSafety: 'Help & safety',
         seen: 'Seen',
+        away: 'Stranger is away.',
+        back: 'Stranger is back.',
+        icebreakers: [
+          '👋 Hey! How is it going?',
+          '📍 Where are you from?',
+          '🎵 Suggest a good song!',
+          '🤔 Ask me anything'
+        ],
         searching: 'Looking for someone...',
         connectedStatus: 'Chatting with a stranger',
         connected: 'You are now chatting with a stranger. Say hi!',
@@ -1357,6 +1560,14 @@
         language: 'ভাষা',
         helpSafety: 'হেল্প ও সেফটি',
         seen: 'দেখেছে',
+        away: 'স্ট্রেঞ্জার এখন বাইরে আছেন।',
+        back: 'স্ট্রেঞ্জার ফিরে এসেছেন।',
+        icebreakers: [
+          '👋 হাই! কেমন আছো?',
+          '📍 কোন জেলা থেকে?',
+          '🎵 একটা ভালো গান সাজেস্ট করো',
+          '🤔 যেকোনো প্রশ্ন করো'
+        ],
         searching: 'স্ট্রেঞ্জার খোঁজা হচ্ছে...',
         connectedStatus: 'স্ট্রেঞ্জারের সাথে চ্যাট চলছে',
         connected: 'একজন স্ট্রেঞ্জারের সাথে কানেক্ট হয়েছেন। হাই বলুন!',
@@ -1385,6 +1596,21 @@
 
     function t(key) { return i18n[lang][key]; }
 
+    // Build Emoji Picker Grid
+    POPULAR_EMOJIS.forEach((em) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'emoji-item';
+      btn.textContent = em;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (msgInput.disabled) return;
+        msgInput.value += em;
+        msgInput.focus();
+      });
+      emojiPicker.appendChild(btn);
+    });
+
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add('show');
@@ -1410,6 +1636,7 @@
 
     function openSettings() {
       moreDropdown.classList.remove('open');
+      emojiPicker.classList.remove('open');
       settingsOverlay.classList.add('open');
       settingsDrawer.classList.add('open');
     }
@@ -1430,6 +1657,7 @@
       landingHeader.style.display = 'flex';
       landingView.style.display = 'flex';
       moreDropdown.classList.remove('open');
+      emojiPicker.classList.remove('open');
       closeSettings();
     }
 
@@ -1483,8 +1711,95 @@
       messagesEl.querySelectorAll('.seen-label').forEach((el) => el.remove());
     }
 
-    document.addEventListener('visibilitychange', notifySeenIfVisible);
-    window.addEventListener('focus', notifySeenIfVisible);
+    function removeIcebreakers() {
+      const existing = messagesEl.querySelector('.icebreakers');
+      if (existing) existing.remove();
+    }
+
+    function showIcebreakers() {
+      removeIcebreakers();
+      const wrap = document.createElement('div');
+      wrap.className = 'icebreakers';
+      t('icebreakers').forEach((phrase) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ice-btn';
+        btn.textContent = phrase;
+        btn.addEventListener('click', () => {
+          sendMessageText(phrase);
+        });
+        wrap.appendChild(btn);
+      });
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function closeAllReactionBars() {
+      messagesEl.querySelectorAll('.reaction-bar').forEach((el) => el.remove());
+    }
+
+    function applyReactionToRow(row, emoji) {
+      if (!row) return;
+      const wrap = row.querySelector('.bubble-wrap');
+      if (!wrap) return;
+      let badge = wrap.querySelector('.reaction-badge');
+      if (!emoji) {
+        if (badge) badge.remove();
+        row.classList.remove('has-reaction');
+        return;
+      }
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'reaction-badge';
+        wrap.appendChild(badge);
+      }
+      badge.textContent = emoji;
+      row.classList.add('has-reaction');
+    }
+
+    function openReactionBar(row, sender, seq) {
+      if (chatState !== 'connected') return;
+      const alreadyOpen = row.querySelector('.reaction-bar');
+      closeAllReactionBars();
+      if (alreadyOpen) return;
+
+      const bar = document.createElement('div');
+      bar.className = 'reaction-bar';
+      const currentBadge = row.querySelector('.reaction-badge');
+      const currentEmoji = currentBadge ? currentBadge.textContent : '';
+
+      REACTION_EMOJIS.forEach((em) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'react-opt';
+        btn.textContent = em;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const nextEmoji = currentEmoji === em ? '' : em;
+          applyReactionToRow(row, nextEmoji);
+          const remoteOwner = sender === 'stranger' ? 'you' : 'stranger';
+          socket.emit('react_message', { owner: remoteOwner, seq, emoji: nextEmoji });
+          closeAllReactionBars();
+        });
+        bar.appendChild(btn);
+      });
+
+      row.appendChild(bar);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (chatState === 'connected') {
+        socket.emit('user_presence', document.hidden);
+        if (!document.hidden) notifySeenIfVisible();
+      }
+    });
+
+    window.addEventListener('focus', () => {
+      if (chatState === 'connected') {
+        socket.emit('user_presence', false);
+        notifySeenIfVisible();
+      }
+    });
 
     function syncQuickTagStates() {
       document.querySelectorAll('.quick-tag').forEach((btn) => {
@@ -1552,15 +1867,27 @@
     }
 
     function addChatMessage(sender, text) {
+      removeIcebreakers();
+      const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq;
+
       const row = document.createElement('div');
       row.className = `msg-row ${sender}`;
+      row.dataset.msgKey = `${sender}-${seq}`;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'bubble-wrap';
 
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
       bubble.textContent = text;
       bubble.title = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      bubble.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openReactionBar(row, sender, seq);
+      });
 
-      row.appendChild(bubble);
+      wrap.appendChild(bubble);
+      row.appendChild(wrap);
       messagesEl.appendChild(row);
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
@@ -1586,6 +1913,13 @@
       }
     }
 
+    function setInputsEnabled(enabled) {
+      msgInput.disabled = !enabled;
+      sendBtn.disabled = !enabled;
+      emojiBtn.disabled = !enabled;
+      if (!enabled) emojiPicker.classList.remove('open');
+    }
+
     function beginSearchNow() {
       clearTimeout(autoConnectTimer);
       if (tagInput.value.trim()) {
@@ -1602,10 +1936,12 @@
       messagesEl.innerHTML = '';
       setTyping(false);
       hasUnread = false;
+      myMsgSeq = 0;
+      strangerMsgSeq = 0;
+      lastPartnerAway = false;
       chatState = 'searching';
       confirmStop = false;
-      msgInput.disabled = true;
-      sendBtn.disabled = true;
+      setInputsEnabled(false);
       reportBtn.style.display = 'none';
       setStatus('searching', t('searching'));
       addSystemMessage(t('searching'));
@@ -1621,13 +1957,20 @@
       beginSearchNow();
     }
 
-    function sendMessage() {
-      const text = msgInput.value.trim();
+    function sendMessageText(raw) {
+      const text = raw.trim();
       if (!text || chatState !== 'connected') return;
       socket.emit('send_message', { text });
       socket.emit('typing', false);
-      msgInput.value = '';
+      emojiPicker.classList.remove('open');
       msgInput.focus();
+    }
+
+    function sendMessage() {
+      const text = msgInput.value.trim();
+      if (!text || chatState !== 'connected') return;
+      sendMessageText(text);
+      msgInput.value = '';
     }
 
     function handleActionClick() {
@@ -1654,10 +1997,10 @@
         chatState = 'disconnected';
         confirmStop = false;
         hasUnread = false;
-        msgInput.disabled = true;
-        sendBtn.disabled = true;
+        setInputsEnabled(false);
         reportBtn.style.display = 'none';
         setTyping(false);
+        closeAllReactionBars();
         setStatus('disconnected', t('youDisconnected'));
         addSystemMessage(t('youDisconnected'), 'pill');
         updateActionButton();
@@ -1694,6 +2037,12 @@
     menuHomeBtn.addEventListener('click', goHome);
     editInterestsRow.addEventListener('click', goHome);
 
+    emojiBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (emojiBtn.disabled) return;
+      emojiPicker.classList.toggle('open');
+    });
+
     openSettingsLanding.addEventListener('click', openSettings);
     openSettingsChat.addEventListener('click', openSettings);
     closeSettingsBtn.addEventListener('click', closeSettings);
@@ -1724,7 +2073,12 @@
       moreDropdown.classList.toggle('open');
     });
 
-    document.addEventListener('click', () => moreDropdown.classList.remove('open'));
+    document.addEventListener('click', () => {
+      moreDropdown.classList.remove('open');
+      emojiPicker.classList.remove('open');
+      closeAllReactionBars();
+    });
+
     menuShareBtn.addEventListener('click', doShare);
     drawerShareRow.addEventListener('click', () => { closeSettings(); doShare(); });
     drawerPrivacyRow.addEventListener('click', () => { closeSettings(); privacyModal.classList.add('open'); });
@@ -1763,6 +2117,8 @@
       if (e.key === 'Escape') {
         if (settingsDrawer.classList.contains('open')) {
           closeSettings();
+        } else if (emojiPicker.classList.contains('open')) {
+          emojiPicker.classList.remove('open');
         } else if (chatView.style.display === 'flex') {
           handleActionClick();
         }
@@ -1776,10 +2132,10 @@
       chatState = 'disconnected';
       confirmStop = false;
       hasUnread = false;
-      msgInput.disabled = true;
-      sendBtn.disabled = true;
+      setInputsEnabled(false);
       reportBtn.style.display = 'none';
       setTyping(false);
+      closeAllReactionBars();
       setStatus('disconnected', 'Reported');
       addSystemMessage('User reported & chat ended.', 'warn');
       updateActionButton();
@@ -1796,15 +2152,18 @@
       chatState = 'connected';
       confirmStop = false;
       hasUnread = false;
+      myMsgSeq = 0;
+      strangerMsgSeq = 0;
+      lastPartnerAway = false;
       messagesEl.innerHTML = '';
-      msgInput.disabled = false;
-      sendBtn.disabled = false;
+      setInputsEnabled(true);
       reportBtn.style.display = 'flex';
       setStatus('connected', t('connectedStatus'));
       addSystemMessage(t('connected'));
       if (commonTags && commonTags.length > 0) {
         addSystemMessage(t('commonPrefix') + commonTags.join(', '), 'match-tag');
       }
+      showIcebreakers();
       updateActionButton();
       playBeep(700);
       msgInput.focus();
@@ -1835,6 +2194,17 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     });
 
+    socket.on('partner_presence', (isAway) => {
+      if (chatState !== 'connected' || isAway === lastPartnerAway) return;
+      lastPartnerAway = isAway;
+      addSystemMessage(isAway ? t('away') : t('back'), 'pill');
+    });
+
+    socket.on('partner_reaction', ({ owner, seq, emoji }) => {
+      const targetRow = messagesEl.querySelector(`.msg-row[data-msg-key="${owner}-${seq}"]`);
+      applyReactionToRow(targetRow, emoji);
+    });
+
     socket.on('warning_msg', (msg) => {
       addSystemMessage(msg, 'warn');
     });
@@ -1847,10 +2217,11 @@
       chatState = 'disconnected';
       confirmStop = false;
       hasUnread = false;
-      msgInput.disabled = true;
-      sendBtn.disabled = true;
+      setInputsEnabled(false);
       reportBtn.style.display = 'none';
       setTyping(false);
+      closeAllReactionBars();
+      removeIcebreakers();
       setStatus('disconnected', t('disconnected'));
       addSystemMessage(t('disconnected'), 'pill');
       updateActionButton();
@@ -1865,9 +2236,9 @@
     socket.on('system_error', (msg) => {
       chatState = 'disconnected';
       hasUnread = false;
-      msgInput.disabled = true;
-      sendBtn.disabled = true;
+      setInputsEnabled(false);
       setTyping(false);
+      closeAllReactionBars();
       setStatus('disconnected', msg);
       addSystemMessage(msg, 'warn');
       updateActionButton();
