@@ -630,6 +630,14 @@
       border-bottom-left-radius: 5px;
     }
 
+    .seen-label {
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-top: 3px;
+      padding: 0 4px;
+      font-weight: 600;
+    }
+
     #typingIndicator {
       padding: 0 18px 8px;
       font-size: 0.8rem;
@@ -961,6 +969,7 @@
     let confirmStop = false;
     let typingTimeout = null;
     let lang = 'en';
+    let hasUnread = false;
 
     const i18n = {
       en: {
@@ -977,6 +986,7 @@
         privacyLink: 'Terms & Privacy Policy',
         report: 'Report',
         send: 'Send',
+        seen: '✓ Seen',
         searching: 'Looking for someone to chat with...',
         connectedStatus: 'Connected with a Stranger',
         connected: 'You are now chatting with a random stranger. Say hi!',
@@ -1017,6 +1027,7 @@
         privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি',
         report: 'রিপোর্ট',
         send: 'পাঠান',
+        seen: '✓ দেখেছে',
         searching: 'একজন স্ট্রেঞ্জার খোঁজা হচ্ছে...',
         connectedStatus: 'স্ট্রেঞ্জারের সাথে কানেক্টেড',
         connected: 'একজন স্ট্রেঞ্জারের সাথে কানেক্ট হয়েছেন। হাই বলুন!',
@@ -1066,6 +1077,9 @@
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         el.textContent = t(el.dataset.i18n);
       });
+      messagesEl.querySelectorAll('.seen-label').forEach((el) => {
+        el.textContent = t('seen');
+      });
       msgInput.placeholder = t('placeholder');
       langBtn.textContent = lang === 'en' ? 'বাংলা' : 'EN';
       updateActionButton();
@@ -1085,6 +1099,20 @@
         osc.stop(ctx.currentTime + 0.08);
       } catch (_) {}
     }
+
+    function notifySeenIfVisible() {
+      if (chatState === 'connected' && hasUnread && !document.hidden) {
+        socket.emit('messages_seen');
+        hasUnread = false;
+      }
+    }
+
+    function clearSeenLabels() {
+      messagesEl.querySelectorAll('.seen-label').forEach((el) => el.remove());
+    }
+
+    document.addEventListener('visibilitychange', notifySeenIfVisible);
+    window.addEventListener('focus', notifySeenIfVisible);
 
     function syncQuickTagStates() {
       document.querySelectorAll('.quick-tag').forEach((btn) => {
@@ -1202,6 +1230,7 @@
       chatView.style.display = 'flex';
       messagesEl.innerHTML = '';
       setTyping(false);
+      hasUnread = false;
       chatState = 'searching';
       confirmStop = false;
       msgInput.disabled = true;
@@ -1239,6 +1268,7 @@
         socket.emit('stop_chat');
         chatState = 'disconnected';
         confirmStop = false;
+        hasUnread = false;
         setStatus('disconnected', t('youDisconnected'));
         addSystemMessage(t('youDisconnected'));
         updateActionButton();
@@ -1251,6 +1281,7 @@
         socket.emit('stop_chat');
         chatState = 'disconnected';
         confirmStop = false;
+        hasUnread = false;
         msgInput.disabled = true;
         sendBtn.disabled = true;
         reportBtn.style.display = 'none';
@@ -1270,6 +1301,7 @@
         socket.emit('stop_chat');
       }
       chatState = 'idle';
+      hasUnread = false;
       chatView.style.display = 'none';
       landingView.style.display = 'flex';
     });
@@ -1335,6 +1367,7 @@
       socket.emit('report_partner');
       chatState = 'disconnected';
       confirmStop = false;
+      hasUnread = false;
       msgInput.disabled = true;
       sendBtn.disabled = true;
       reportBtn.style.display = 'none';
@@ -1363,6 +1396,7 @@
     socket.on('matched', ({ commonTags }) => {
       chatState = 'connected';
       confirmStop = false;
+      hasUnread = false;
       messagesEl.innerHTML = '';
       msgInput.disabled = false;
       sendBtn.disabled = false;
@@ -1378,6 +1412,7 @@
     });
 
     socket.on('message_sent', ({ text }) => {
+      clearSeenLabels();
       addChatMessage('you', text);
     });
 
@@ -1385,6 +1420,20 @@
       setTyping(false);
       addChatMessage('stranger', text);
       playBeep(520);
+      hasUnread = true;
+      notifySeenIfVisible();
+    });
+
+    socket.on('partner_seen', () => {
+      clearSeenLabels();
+      const myMsgs = messagesEl.querySelectorAll('.msg-row.you');
+      if (myMsgs.length === 0) return;
+      const lastMyMsg = myMsgs[myMsgs.length - 1];
+      const seenEl = document.createElement('div');
+      seenEl.className = 'seen-label';
+      seenEl.textContent = t('seen');
+      lastMyMsg.appendChild(seenEl);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
     });
 
     socket.on('warning_msg', (msg) => {
@@ -1398,6 +1447,7 @@
     socket.on('partner_disconnected', () => {
       chatState = 'disconnected';
       confirmStop = false;
+      hasUnread = false;
       msgInput.disabled = true;
       sendBtn.disabled = true;
       reportBtn.style.display = 'none';
@@ -1409,6 +1459,7 @@
 
     socket.on('system_error', (msg) => {
       chatState = 'disconnected';
+      hasUnread = false;
       msgInput.disabled = true;
       sendBtn.disabled = true;
       setTyping(false);
