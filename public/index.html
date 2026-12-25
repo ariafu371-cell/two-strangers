@@ -12,7 +12,8 @@
   <meta property="og:description" content="Instant 100% anonymous 1-on-1 text chat. No sign-up required. Add your interests and start chatting now!" />
   <meta property="og:url" content="https://two-strangers-bd.onrender.com" />
   <meta name="theme-color" content="#f5f3fa" />
-
+<link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/192.png" />
   <!-- Modern Fonts (English + Crisp Bangla) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2467,6 +2468,11 @@
 
     applyTheme(themeMode);
     applyLanguage();
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
     updateInterestsStatus();
   </script>
 </body>
