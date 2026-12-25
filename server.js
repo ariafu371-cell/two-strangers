@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const mongoose = require('mongoose');
 const path = require('path');
 
 const app = express();
@@ -10,10 +11,11 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingTimeout: 20000,
   pingInterval: 25000,
-  maxHttpBufferSize: 3e6 // 3 MB (ভয়েস ও ছবির জন্য)
+  maxHttpBufferSize: 3e6 // 3 MB (ভয়েস ও ছবির জন্য)
 });
 
 const PORT = process.env.PORT || 3000;
+const MONGO_URI = process.env.MONGO_URI;
 
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'allow' }));
 
@@ -25,11 +27,127 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
+// ==========================================
+// MONGODB / MONGOOSE (FRIENDS & MESSENGER)
+// ==========================================
+let dbReady = false;
+
+const userSchema = new mongoose.Schema({
+  guestId: { type: String, unique: true, required: true },
+  nickname: { type: String, default: 'Guest' },
+  friends: [{ type: String }],
+  incomingRequests: [{ fromId: String, fromNick: String, at: { type: Date, default: Date.now } }],
+  outgoingRequests: [{ toId: String }],
+  lastSeen: { type: Date, default: Date.now }
+});
+
+const dmSchema = new mongoose.Schema({
+  pairKey: { type: String, index: true },
+  fromId: String,
+  toId: String,
+  text: String,
+  delivered: { type: Boolean, default: false },
+  createdAt: { type: Date, default: Date.now }
+});
+
+const User = mongoose.models.User || mongoose.model('User', userSchema);
+const DirectMessage = mongoose.models.DirectMessage || mongoose.model('DirectMessage', dmSchema);
+
+const activeSocketsByGuest = new Map(); // guestId -> Set(socket.id)
+const socketToGuest = new Map(); // socket.id -> guestId
+
+function makePairKey(a, b) {
+  return [a, b].sort().join('__');
+}
+
+function isGuestOnline(guestId) {
+  const set = activeSocketsByGuest.get(guestId);
+  return !!(set && set.size > 0);
+}
+
+async function ensureGuestUser(guestId, nickname) {
+  if (!dbReady || !guestId) return null;
+  const cleanId = String(guestId).trim().slice(0, 64);
+  if (!cleanId) return null;
+  const update = { lastSeen: new Date() };
+  if (nickname) {
+    const cleanNick = String(nickname).trim().slice(0, 18);
+    if (cleanNick && !containsBlockedContent(cleanNick) && !linkRegex.test(cleanNick)) {
+      update.nickname = cleanNick;
+    }
+  }
+  return User.findOneAndUpdate(
+    { guestId: cleanId },
+    { $set: update, $setOnInsert: { guestId: cleanId, friends: [], incomingRequests: [], outgoingRequests: [] } },
+    { upsert: true, new: true }
+  );
+}
+
+async function pushFriendsPayload(guestId) {
+  if (!dbReady || !guestId) return;
+  const set = activeSocketsByGuest.get(guestId);
+  if (!set || set.size === 0) return;
+
+  const user = await User.findOne({ guestId }).lean();
+  if (!user) return;
+
+  const friendIds = user.friends || [];
+  const friendDocs = friendIds.length
+    ? await User.find({ guestId: { $in: friendIds } }).lean()
+    : [];
+  const docMap = new Map(friendDocs.map((d) => [d.guestId, d]));
+
+  const friendsList = await Promise.all(
+    friendIds.map(async (fid) => {
+      const fdoc = docMap.get(fid);
+      const unreadCount = await DirectMessage.countDocuments({
+        fromId: fid,
+        toId: guestId,
+        delivered: false
+      });
+      const lastMsg = await DirectMessage.findOne({ pairKey: makePairKey(guestId, fid) })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      return {
+        guestId: fid,
+        nickname: (fdoc && fdoc.nickname) || 'Friend',
+        online: isGuestOnline(fid),
+        lastSeen: fdoc ? fdoc.lastSeen : null,
+        unreadCount,
+        lastMessage: lastMsg ? lastMsg.text : ''
+      };
+    })
+  );
+
+  // Active friends first (Messenger-style)
+  friendsList.sort((a, b) => Number(b.online) - Number(a.online));
+
+  const payload = {
+    friends: friendsList,
+    incomingRequests: user.incomingRequests || [],
+    outgoingRequests: (user.outgoingRequests || []).map((r) => r.toId)
+  };
+
+  for (const sid of set) {
+    io.to(sid).emit('friends_sync', payload);
+  }
+}
+
+async function broadcastPresenceToFriends(guestId) {
+  if (!dbReady || !guestId) return;
+  const user = await User.findOne({ guestId }).lean();
+  if (!user || !user.friends) return;
+  for (const fid of user.friends) {
+    await pushFriendsPayload(fid);
+  }
+}
+
 let waitingQueue = [];
 const activePairs = new Map();
 const socketToRoom = new Map();
 const activeRooms = new Map();
-const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন
+const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন
 const photoEnabledRooms = new Set(); // ছবি পারমিশন
 const activeGames = new Map(); // Tic-Tac-Toe গেম স্টেট
 const privateRooms = new Map(); // সিক্রেট কোড -> { hostId, createdAt }
@@ -48,7 +166,7 @@ const GROUP_ROOMS = {
   adda: { key: 'adda', nameEn: 'Late Night Adda', nameBn: 'রাতের আড্ডা' },
   cricket: { key: 'cricket', nameEn: 'Cricket Fan Club', nameBn: 'ক্রিকেট আড্ডা' },
   anime: { key: 'anime', nameEn: 'Anime & Manga', nameBn: 'অ্যানিমে জোন' },
-  study: { key: 'study', nameEn: 'Study & Career', nameBn: 'পড়াশোনা ও ক্যারিয়ার' }
+  study: { key: 'study', nameEn: 'Study & Career', nameBn: 'পড়াশোনা ও ক্যারিয়ার' }
 };
 
 const groupHistory = {
@@ -86,25 +204,25 @@ const TOD_DATA = {
   },
   bn: {
     truth: [
-      'জীবনের সবচেয়ে বিব্রতকর ঘটনা কোনটা ছিল?',
-      'বন্ধুদের সাথে দেখা না করার জন্য কখনো মিথ্যা অজুহাত দিয়েছো?',
+      'জীবনের সবচেয়ে বিব্রতকর ঘটনা কোনটা ছিল?',
+      'বন্ধুদের সাথে দেখা না করার জন্য কখনো মিথ্যা অজুহাত দিয়েছো?',
       'তোমার এমন কোনো গোপন ট্যালেন্ট আছে যেটা কেউ জানে না?',
       'তোমার প্রথম ক্রাশ কে ছিল?',
-      'সবচেয়ে অদ্ভুত কোন স্বপ্নটা এখনো মনে আছে?',
+      'সবচেয়ে অদ্ভুত কোন স্বপ্নটা এখনো মনে আছে?',
       'গুগলে শেষ কী সার্চ করেছো সত্যি করে বলো!',
-      'ক্লাস বা অফিস ফাঁকি দেওয়ার জন্য কখনো অসুস্থতার ভান করেছো?',
+      'ক্লাস বা অফিস ফাঁকি দেওয়ার জন্য কখনো অসুস্থতার ভান করেছো?',
       'তোমার কোন একটা অভ্যাস তুমি একদম বদলে ফেলতে চাও?',
-      'রাত ৩টার সময় জেগে থাকলে সাধারণত কী করো?',
-      'নিজের ব্যাপারে শোনা সবচেয়ে মজার গুজব কোনটা?'
+      'রাত ৩টার সময় জেগে থাকলে সাধারণত কী করো?',
+      'নিজের ব্যাপারে শোনা সবচেয়ে মজার গুজব কোনটা?'
     ],
     dare: [
       'চোখ বন্ধ করে পরের মেসেজটা টাইপ করে পাঠাও!',
-      'শুধু ৫টা ইমোজি দিয়ে আজকের দিনটা বর্ণনা করো।',
-      'সামনের স্ট্রেঞ্জারকে নিয়ে ২ লাইনের একটা মজার ছড়া লেখো!',
-      'নিজের একটা মজার সুপারহিরো নাম আর সুপারপাওয়ার বলো।',
-      'তোমার প্রিয় একটা গানের ২ লাইন লিখে পাঠাও (অথবা ভয়েসে গুনগুন করে শোনাও)!',
+      'শুধু ৫টা ইমোজি দিয়ে আজকের দিনটা বর্ণনা করো।',
+      'সামনের স্ট্রেঞ্জারকে নিয়ে ২ লাইনের একটা মজার ছড়া লেখো!',
+      'নিজের একটা মজার সুপারহিরো নাম আর সুপারপাওয়ার বলো।',
+      'তোমার প্রিয় একটা গানের ২ লাইন লিখে পাঠাও (অথবা ভয়েসে গুনগুন করে শোনাও)!',
       'একটা জোকস বলো—হাসি না পেলে আরেকটা বলতে হবে!',
-      'পরের ২টা মেসেজ একদম শুদ্ধ সাধু ভাষায় লেখো!'
+      'পরের ২টা মেসেজ একদম শুদ্ধ সাধু ভাষায় লেখো!'
     ]
   }
 };
@@ -443,8 +561,11 @@ function pairUsers(socketA, socketB, commonTags = [], isPrivate = false) {
     metaB.roomId = roomId;
   }
 
-  socketA.emit('matched', { commonTags, isPrivate });
-  socketB.emit('matched', { commonTags, isPrivate });
+  const guestA = socketToGuest.get(socketA.id) || null;
+  const guestB = socketToGuest.get(socketB.id) || null;
+
+  socketA.emit('matched', { commonTags, isPrivate, partnerGuestId: guestB });
+  socketB.emit('matched', { commonTags, isPrivate, partnerGuestId: guestA });
   scheduleAdminPush();
 }
 
@@ -558,6 +679,153 @@ io.on('connection', (socket) => {
   socket.emit('online_count', io.of('/').sockets.size);
   socket.emit('group_counts', getGroupCounts());
   scheduleAdminPush();
+
+  // ------------------------------------------
+  // GUEST IDENTITY, FRIENDS & OFFLINE INBOX
+  // ------------------------------------------
+  socket.on('guest_register', async ({ guestId, nickname } = {}) => {
+    if (!guestId) return;
+    const cleanId = String(guestId).trim().slice(0, 64);
+    if (!cleanId) return;
+
+    socketToGuest.set(socket.id, cleanId);
+    if (!activeSocketsByGuest.has(cleanId)) {
+      activeSocketsByGuest.set(cleanId, new Set());
+    }
+    activeSocketsByGuest.get(cleanId).add(socket.id);
+
+    const meta = userMeta.get(socket.id);
+    if (meta && nickname) meta.nickname = String(nickname).trim().slice(0, 18);
+
+    if (dbReady) {
+      await ensureGuestUser(cleanId, nickname);
+
+      const undelivered = await DirectMessage.find({ toId: cleanId, delivered: false })
+        .sort({ createdAt: 1 })
+        .lean();
+
+      if (undelivered.length > 0) {
+        socket.emit('offline_dm_batch', undelivered);
+        await DirectMessage.updateMany(
+          { _id: { $in: undelivered.map((m) => m._id) } },
+          { $set: { delivered: true } }
+        );
+      }
+
+      await pushFriendsPayload(cleanId);
+      await broadcastPresenceToFriends(cleanId);
+    }
+  });
+
+  socket.on('friend_request_send', async ({ fromId, fromNick, toId } = {}) => {
+    if (!dbReady || !fromId || !toId || fromId === toId) return;
+    const cleanFrom = String(fromId).trim().slice(0, 64);
+    const cleanTo = String(toId).trim().slice(0, 64);
+
+    const sender = await ensureGuestUser(cleanFrom, fromNick);
+    const target = await User.findOne({ guestId: cleanTo });
+    if (!sender || !target) {
+      return socket.emit('friend_error', { message: 'User not found yet.' });
+    }
+    if ((sender.friends || []).includes(cleanTo)) {
+      return socket.emit('friend_error', { message: 'Already in your Friends list.' });
+    }
+    const alreadySent = (sender.outgoingRequests || []).some((r) => r.toId === cleanTo);
+    if (alreadySent) {
+      return socket.emit('friend_error', { message: 'Friend request already sent.' });
+    }
+
+    await User.updateOne({ guestId: cleanFrom }, { $addToSet: { outgoingRequests: { toId: cleanTo } } });
+    await User.updateOne(
+      { guestId: cleanTo },
+      { $addToSet: { incomingRequests: { fromId: cleanFrom, fromNick: sender.nickname } } }
+    );
+
+    socket.emit('friend_notice', { message: 'Friend request sent!' });
+    await pushFriendsPayload(cleanFrom);
+    await pushFriendsPayload(cleanTo);
+  });
+
+  socket.on('friend_request_respond', async ({ guestId, fromId, accept } = {}) => {
+    if (!dbReady || !guestId || !fromId) return;
+    const cleanGuest = String(guestId).trim().slice(0, 64);
+    const cleanFrom = String(fromId).trim().slice(0, 64);
+
+    await User.updateOne({ guestId: cleanGuest }, { $pull: { incomingRequests: { fromId: cleanFrom } } });
+    await User.updateOne({ guestId: cleanFrom }, { $pull: { outgoingRequests: { toId: cleanGuest } } });
+
+    if (accept) {
+      await User.updateOne({ guestId: cleanGuest }, { $addToSet: { friends: cleanFrom } });
+      await User.updateOne({ guestId: cleanFrom }, { $addToSet: { friends: cleanGuest } });
+    }
+
+    await pushFriendsPayload(cleanGuest);
+    await pushFriendsPayload(cleanFrom);
+    await broadcastPresenceToFriends(cleanGuest);
+  });
+
+  socket.on('dm_history', async ({ guestId, friendId } = {}) => {
+    if (!dbReady || !guestId || !friendId) return;
+    const msgs = await DirectMessage.find({ pairKey: makePairKey(guestId, friendId) })
+      .sort({ createdAt: 1 })
+      .limit(100)
+      .lean();
+    socket.emit('dm_history_result', { friendId, messages: msgs });
+  });
+
+  socket.on('dm_send', async ({ fromId, toId, text } = {}) => {
+    if (!dbReady || !fromId || !toId || !text) return;
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
+    const cleanText = String(text).trim().slice(0, 1000);
+    if (!cleanText) return;
+
+    if (linkRegex.test(cleanText)) {
+      return socket.emit('friend_error', { message: 'Links are blocked for safety.' });
+    }
+    if (containsBlockedContent(cleanText)) {
+      return socket.emit('friend_error', { message: '18+ or inappropriate words are not allowed.' });
+    }
+
+    const user = await User.findOne({ guestId: fromId }).lean();
+    if (!user || !(user.friends || []).includes(toId)) {
+      return socket.emit('friend_error', { message: 'You can only DM accepted friends.' });
+    }
+
+    const online = isGuestOnline(toId);
+    const doc = await DirectMessage.create({
+      pairKey: makePairKey(fromId, toId),
+      fromId,
+      toId,
+      text: cleanText,
+      delivered: online
+    });
+
+    const senderSockets = activeSocketsByGuest.get(fromId);
+    if (senderSockets) {
+      for (const sid of senderSockets) io.to(sid).emit('dm_receive', doc);
+    }
+    if (online) {
+      const targetSockets = activeSocketsByGuest.get(toId);
+      if (targetSockets) {
+        for (const sid of targetSockets) io.to(sid).emit('dm_receive', doc);
+      }
+    }
+
+    await pushFriendsPayload(fromId);
+    await pushFriendsPayload(toId);
+  });
+
+  socket.on('unfriend', async ({ guestId, friendId } = {}) => {
+    if (!dbReady || !guestId || !friendId) return;
+    await User.updateOne({ guestId }, { $pull: { friends: friendId } });
+    await User.updateOne({ guestId: friendId }, { $pull: { friends: guestId } });
+    await pushFriendsPayload(guestId);
+    await pushFriendsPayload(friendId);
+  });
 
   // ------------------------------------------
   // 1-ON-1 RANDOM MATCHING
@@ -1138,7 +1406,7 @@ io.on('connection', (socket) => {
     if (!partnerId || !roomId) return;
 
     if (!voiceEnabledRooms.has(roomId)) {
-      socket.emit('warning_msg', 'ভয়েস পাঠাতে আগে পারমিশন নিতে হবে!');
+      socket.emit('warning_msg', 'ভয়েস পাঠাতে আগে পারমিশন নিতে হবে!');
       return;
     }
 
@@ -1149,7 +1417,7 @@ io.on('connection', (socket) => {
 
     const audio = typeof data.audio === 'string' ? data.audio : '';
     if (!audio.startsWith('data:audio/') || audio.length > 1.5e6) {
-      socket.emit('warning_msg', 'ভয়েস মেসেজটি অনেক বড়! একটু ছোট করে পাঠাও।');
+      socket.emit('warning_msg', 'ভয়েস মেসেজটি অনেক বড়! একটু ছোট করে পাঠাও।');
       return;
     }
 
@@ -1249,7 +1517,7 @@ io.on('connection', (socket) => {
 
     const image = typeof data.image === 'string' ? data.image : '';
     if (!image.startsWith('data:image/') || image.length > 2.2e6) {
-      socket.emit('warning_msg', 'ছবিটি অনেক বড়! একটু ছোট ছবি পাঠাও।');
+      socket.emit('warning_msg', 'ছবিটি অনেক বড়! একটু ছোট ছবি পাঠাও।');
       return;
     }
 
@@ -1356,11 +1624,28 @@ io.on('connection', (socket) => {
     disconnectPair(socket.id, true);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', async () => {
     removeFromQueue(socket.id);
     removeFromPrivateRooms(socket.id);
     leaveGroupRoom(socket, true);
     disconnectPair(socket.id, true);
+
+    const guestId = socketToGuest.get(socket.id);
+    socketToGuest.delete(socket.id);
+    if (guestId && activeSocketsByGuest.has(guestId)) {
+      const set = activeSocketsByGuest.get(guestId);
+      set.delete(socket.id);
+      if (set.size === 0) {
+        activeSocketsByGuest.delete(guestId);
+        if (dbReady) {
+          try {
+            await User.updateOne({ guestId }, { $set: { lastSeen: new Date() } });
+            await broadcastPresenceToFriends(guestId);
+          } catch (_) {}
+        }
+      }
+    }
+
     lastMessageTime.delete(socket.id);
     floodTracker.delete(socket.id);
     strikeTracker.delete(socket.id);
@@ -1512,6 +1797,22 @@ adminNs.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`GolpoGhor server running on port ${PORT}`);
-});
+async function start() {
+  if (!MONGO_URI) {
+    console.warn('MONGO_URI missing; Friends persistence disabled.');
+  } else {
+    try {
+      await mongoose.connect(MONGO_URI);
+      dbReady = true;
+      console.log('MongoDB connected');
+    } catch (err) {
+      console.error('MongoDB connection failed:', err.message);
+    }
+  }
+
+  server.listen(PORT, () => {
+    console.log(`GolpoGhor server running on port ${PORT}`);
+  });
+}
+
+start();
