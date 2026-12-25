@@ -47,6 +47,7 @@ const dmSchema = new mongoose.Schema({
   toId: String,
   text: String,
   delivered: { type: Boolean, default: false },
+  seen: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -103,7 +104,7 @@ async function pushFriendsPayload(guestId) {
       const unreadCount = await DirectMessage.countDocuments({
         fromId: fid,
         toId: guestId,
-        delivered: false
+        seen: false
       });
       const lastMsg = await DirectMessage.findOne({ pairKey: makePairKey(guestId, fid) })
         .sort({ createdAt: -1 })
@@ -115,13 +116,18 @@ async function pushFriendsPayload(guestId) {
         online: isGuestOnline(fid),
         lastSeen: fdoc ? fdoc.lastSeen : null,
         unreadCount,
-        lastMessage: lastMsg ? lastMsg.text : ''
+        lastMessage: lastMsg ? lastMsg.text : '',
+        lastMessageAt: lastMsg ? new Date(lastMsg.createdAt).getTime() : 0
       };
     })
   );
 
-  // Active friends first (Messenger-style)
-  friendsList.sort((a, b) => Number(b.online) - Number(a.online));
+  // Unread & latest activity first, then active status
+  friendsList.sort((a, b) => {
+    if (b.unreadCount !== a.unreadCount) return b.unreadCount - a.unreadCount;
+    if (b.lastMessageAt !== a.lastMessageAt) return b.lastMessageAt - a.lastMessageAt;
+    return Number(b.online) - Number(a.online);
+  });
 
   const payload = {
     friends: friendsList,
@@ -723,9 +729,9 @@ io.on('connection', (socket) => {
     const cleanTo = String(toId).trim().slice(0, 64);
 
     const sender = await ensureGuestUser(cleanFrom, fromNick);
-    const target = await User.findOne({ guestId: cleanTo });
+    const target = await ensureGuestUser(cleanTo);
     if (!sender || !target) {
-      return socket.emit('friend_error', { message: 'User not found yet.' });
+      return socket.emit('friend_error', { message: 'Could not process request.' });
     }
     if ((sender.friends || []).includes(cleanTo)) {
       return socket.emit('friend_error', { message: 'Already in your Friends list.' });
@@ -751,6 +757,9 @@ io.on('connection', (socket) => {
     const cleanGuest = String(guestId).trim().slice(0, 64);
     const cleanFrom = String(fromId).trim().slice(0, 64);
 
+    await ensureGuestUser(cleanGuest);
+    await ensureGuestUser(cleanFrom);
+
     await User.updateOne({ guestId: cleanGuest }, { $pull: { incomingRequests: { fromId: cleanFrom } } });
     await User.updateOne({ guestId: cleanFrom }, { $pull: { outgoingRequests: { toId: cleanGuest } } });
 
@@ -766,11 +775,25 @@ io.on('connection', (socket) => {
 
   socket.on('dm_history', async ({ guestId, friendId } = {}) => {
     if (!dbReady || !guestId || !friendId) return;
+    await DirectMessage.updateMany(
+      { fromId: friendId, toId: guestId, seen: false },
+      { $set: { seen: true, delivered: true } }
+    );
     const msgs = await DirectMessage.find({ pairKey: makePairKey(guestId, friendId) })
       .sort({ createdAt: 1 })
       .limit(100)
       .lean();
     socket.emit('dm_history_result', { friendId, messages: msgs });
+    await pushFriendsPayload(guestId);
+  });
+
+  socket.on('dm_mark_seen', async ({ guestId: gid, friendId } = {}) => {
+    if (!dbReady || !gid || !friendId) return;
+    await DirectMessage.updateMany(
+      { fromId: friendId, toId: gid, seen: false },
+      { $set: { seen: true, delivered: true } }
+    );
+    await pushFriendsPayload(gid);
   });
 
   socket.on('dm_send', async ({ fromId, toId, text } = {}) => {
@@ -801,7 +824,8 @@ io.on('connection', (socket) => {
       fromId,
       toId,
       text: cleanText,
-      delivered: online
+      delivered: online,
+      seen: false
     });
 
     const senderSockets = activeSocketsByGuest.get(fromId);
