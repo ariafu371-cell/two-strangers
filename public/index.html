@@ -134,7 +134,7 @@
       border: 1px solid var(--border); border-radius: 14px; padding: 6px; box-shadow: var(--shadow);
       display: none; flex-direction: column; gap: 2px; z-index: 50;
     }
-    .fun-dropdown { right: 42px; width: 190px; }
+    .fun-dropdown { right: 42px; width: 195px; }
     .more-dropdown.open, .fun-dropdown.open { display: flex; }
     .dropdown-item { border: none; background: transparent; color: var(--text); padding: 9px 11px; border-radius: 9px; font-size: 0.84rem; font-weight: 600; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; }
     .dropdown-item:hover { background: var(--surface-2); }
@@ -168,7 +168,16 @@
     .tod-badge { display: inline-block; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; margin-bottom: 6px; }
     .tod-badge.truth { background: #dbeafe; color: #1d4ed8; }
     .tod-badge.dare { background: #fee2e2; color: #b91c1c; }
-    .tod-text { font-size: 0.9rem; font-weight: 700; color: var(--text); line-height: 1.45; }
+    .tod-text { font-size: 0.9rem; font-weight: 700; color: var(--text); line-height: 1.45; word-wrap: break-word; }
+    .tod-meta { font-size: 0.72rem; color: var(--muted); font-weight: 600; margin-top: 5px; }
+
+    /* Custom T/D Mode Toggle */
+    .tod-mode-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .tod-mode-btn { padding: 10px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: 0.86rem; font-weight: 800; cursor: pointer; transition: all 0.15s; }
+    .tod-mode-btn.active.truth { background: #dbeafe; color: #1d4ed8; border-color: #3b82f6; }
+    .tod-mode-btn.active.dare { background: #fee2e2; color: #b91c1c; border-color: #ef4444; }
+    .modal-textarea { width: 100%; min-height: 86px; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-size: 0.92rem; outline: none; resize: none; font-family: inherit; }
+    .modal-textarea:focus { border-color: var(--accent); }
 
     .post-chat-actions { align-self: center; display: flex; gap: 8px; margin-top: 2px; animation: fadeUp 0.2s ease; }
     .save-chat-pill { background: var(--surface); color: var(--accent); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: var(--shadow-sm); }
@@ -443,6 +452,7 @@
           <button class="dropdown-item" id="todTruthBtn">💙 <span data-i18n="todTruth">Truth</span></button>
           <button class="dropdown-item" id="todDareBtn">🔥 <span data-i18n="todDare">Dare</span></button>
           <button class="dropdown-item" id="todRandomBtn">🎲 <span data-i18n="todRandom">Random T/D</span></button>
+          <button class="dropdown-item" id="todCustomBtn">✍️ <span data-i18n="todCustom">Custom T/D</span></button>
           <button class="dropdown-item" id="tttInviteBtn">❌⭕ <span data-i18n="playTtt">Tic-Tac-Toe</span></button>
         </div>
 
@@ -623,6 +633,22 @@
     </div>
   </aside>
 
+  <!-- CUSTOM TRUTH OR DARE MODAL -->
+  <div class="modal-backdrop" id="customTodModal">
+    <div class="modal" style="max-width:380px;">
+      <h2>✍️ <span data-i18n="customTodTitle">Custom Truth or Dare</span></h2>
+      <div class="tod-mode-toggle">
+        <button type="button" class="tod-mode-btn active truth" id="pickTruthBtn">💙 <span data-i18n="todTruth">Truth</span></button>
+        <button type="button" class="tod-mode-btn dare" id="pickDareBtn">🔥 <span data-i18n="todDare">Dare</span></button>
+      </div>
+      <textarea id="customTodInput" class="modal-textarea" maxlength="180" placeholder="Write your own question or dare..."></textarea>
+      <div class="modal-actions">
+        <button type="button" class="sec-btn" id="cancelCustomTodBtn" data-i18n="cancel">Cancel</button>
+        <button type="button" class="primary-btn" style="width:auto; padding:10px 20px; font-size:0.9rem;" id="sendCustomTodBtn" data-i18n="sendBtnText">Send</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PRIVATE ROOM MODAL -->
   <div class="modal-backdrop" id="privateModal">
     <div class="modal">
@@ -783,6 +809,8 @@
     const langVal = $('langVal'), interestsStatus = $('interestsStatus');
     const ageModal = $('ageModal'), privacyModal = $('privacyModal'), toast = $('toast');
     const privateModal = $('privateModal'), groupsModal = $('groupsModal'), tttModal = $('tttModal');
+    const customTodModal = $('customTodModal'), customTodInput = $('customTodInput');
+    const pickTruthBtn = $('pickTruthBtn'), pickDareBtn = $('pickDareBtn');
     const photoPreviewModal = $('photoPreviewModal'), photoPreviewImg = $('photoPreviewImg'), viewOnceCheckbox = $('viewOnceCheckbox');
     const photoViewerModal = $('photoViewerModal'), photoViewerImg = $('photoViewerImg'), photoViewerNote = $('photoViewerNote');
     const tttGrid = $('tttGrid'), tttStatus = $('tttStatus'), tttRematchBtn = $('tttRematchBtn');
@@ -794,10 +822,11 @@
     let hasUnread = false, unreadCount = 0, titleFlashTimer = null, chatTranscript = [];
     let myMsgSeq = 0, strangerMsgSeq = 0, lastPartnerAway = false;
     let pendingActionAfterAge = null;
+    let customTodMode = 'truth';
 
     // Reply states
-    let activeReply = null; // { owner, text }
-    let activeGroupReply = null; // { nickname, text }
+    let activeReply = null;
+    let activeGroupReply = null;
     let currentGroupKey = null;
 
     // Voice & Photo states
@@ -863,7 +892,10 @@
         viewOnceTitle: 'View Once', viewOnceDesc: 'Disappears right after opening', sendBtnText: 'Send',
         viewOnceTap: 'Photo · Tap to view once', viewOnceSent: 'Photo (View Once)', viewOnceOpened: 'Opened',
         viewOnceViewerNote: 'View Once — disappears when closed', photoError: 'Could not read that image.',
-        todTruth: 'Truth', todDare: 'Dare', todRandom: 'Random T/D', playTtt: 'Tic-Tac-Toe',
+        todTruth: 'Truth', todDare: 'Dare', todRandom: 'Random T/D', todCustom: 'Custom T/D',
+        customTodTitle: 'Custom Truth or Dare', customTodPlaceholder: 'Write your own question or dare...',
+        customByYou: '✍️ Written by You', customByStranger: '✍️ Written by Stranger',
+        playTtt: 'Tic-Tac-Toe',
         tttInvitePrompt: 'Stranger invited you to play Tic-Tac-Toe!', tttInviteSent: '🎮 Tic-Tac-Toe invite sent!',
         tttDeclined: 'Stranger declined Tic-Tac-Toe.', rematch: 'Rematch',
         yourTurn: 'Your turn', strangerTurn: "Stranger's turn", youWon: '🎉 You Won!', strangerWon: '😢 Stranger Won!', drawGame: '🤝 It is a Draw!',
@@ -913,7 +945,10 @@
         viewOnceTitle: 'View Once (একবার দেখা যাবে)', viewOnceDesc: 'একবার দেখার পরই ছবিটা মুছে যাবে', sendBtnText: 'পাঠান',
         viewOnceTap: 'ছবি · দেখতে ট্যাপ করুন', viewOnceSent: 'ছবি (View Once)', viewOnceOpened: 'দেখা হয়ে গেছে',
         viewOnceViewerNote: 'View Once — বন্ধ করলেই ছবিটা মুছে যাবে', photoError: 'ছবিটা লোড করা যায়নি।',
-        todTruth: 'ট্রুথ (Truth)', todDare: 'ডেয়ার (Dare)', todRandom: 'র‍্যান্ডম T/D', playTtt: 'কাটাকুটি গেম',
+        todTruth: 'ট্রুথ (Truth)', todDare: 'ডেয়ার (Dare)', todRandom: 'র‍্যান্ডম T/D', todCustom: 'নিজে লেখো (Custom)',
+        customTodTitle: 'নিজের মতো Truth বা Dare', customTodPlaceholder: 'তোমার নিজের প্রশ্ন বা চ্যালেঞ্জ লেখো...',
+        customByYou: '✍️ তুমি লিখেছো', customByStranger: '✍️ স্ট্রেঞ্জার লিখেছে',
+        playTtt: 'কাটাকুটি গেম',
         tttInvitePrompt: 'স্ট্রেঞ্জার তোমার সাথে কাটাকুটি খেলতে চায়!', tttInviteSent: '🎮 কাটাকুটি খেলার ইনভাইট পাঠানো হয়েছে!',
         tttDeclined: 'স্ট্রেঞ্জার গেম ইনভাইট বাতিল করেছেন।', rematch: 'আবার খেলো',
         yourTurn: 'তোমার চাল', strangerTurn: 'স্ট্রেঞ্জারের চাল', youWon: '🎉 তুমি জিতেছো!', strangerWon: '😢 স্ট্রেঞ্জার জিতেছে!', drawGame: '🤝 ম্যাচ ড্র!',
@@ -980,6 +1015,25 @@
       groupReplyBar.classList.remove('open');
     }
 
+    /* Custom T/D Helpers */
+    function setCustomTodMode(mode) {
+      customTodMode = mode;
+      pickTruthBtn.classList.toggle('active', mode === 'truth');
+      pickDareBtn.classList.toggle('active', mode === 'dare');
+    }
+
+    function closeCustomTodModal() {
+      customTodModal.classList.remove('open');
+      customTodInput.value = '';
+    }
+
+    function submitCustomTod() {
+      const text = customTodInput.value.trim();
+      if (!text || chatState !== 'connected') return;
+      socket.emit('trigger_tod', { mode: customTodMode, customText: text, lang });
+      closeCustomTodModal();
+    }
+
     /* Voice & Photo Helpers */
     function updateVoiceBtnUI() {
       voiceBtn.classList.remove('allowed', 'recording');
@@ -1009,7 +1063,7 @@
       photoViewerModal.classList.add('open');
     }
     function resetPhotoState() { photoAllowed = false; photoRequestPending = false; photoRequestBanner.classList.remove('open'); closePhotoPreview(); closePhotoViewer(); updatePhotoBtnUI(); }
-    function resetGameState() { tttRequestBanner.classList.remove('open'); tttModal.classList.remove('open'); tttGameOver = false; }
+    function resetGameState() { tttRequestBanner.classList.remove('open'); tttModal.classList.remove('open'); closeCustomTodModal(); tttGameOver = false; }
 
     function compressImageFile(file) {
       return new Promise((resolve, reject) => {
@@ -1114,6 +1168,7 @@
       document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
       messagesEl.querySelectorAll('.seen-label').forEach((el) => { el.textContent = t('seen'); });
       msgInput.placeholder = t('placeholder'); groupMsgInput.placeholder = t('placeholder');
+      customTodInput.placeholder = t('customTodPlaceholder');
       langVal.textContent = lang === 'en' ? 'English ›' : 'বাংলা ›';
       if (chatState === 'connected') setStatus('connected', t('connectedStatus'));
       else if (chatState === 'searching') setStatus('searching', t('searching'));
@@ -1192,7 +1247,6 @@
         bar.appendChild(btn);
       });
 
-      // Reply button inside reaction bar
       const repBtn = document.createElement('button');
       repBtn.type = 'button'; repBtn.className = 'react-opt'; repBtn.textContent = '↩️'; repBtn.title = 'Reply';
       repBtn.addEventListener('click', (e) => {
@@ -1293,11 +1347,17 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
-    function addTodCard(mode, prompt) {
+    function addTodCard(mode, prompt, isCustom = false, by = '') {
       removeIcebreakers();
       const card = document.createElement('div'); card.className = 'tod-card';
       card.innerHTML = `<span class="tod-badge ${mode}">${mode === 'truth' ? '💙 TRUTH' : '🔥 DARE'}</span><div class="tod-text"></div>`;
       card.querySelector('.tod-text').textContent = prompt;
+      if (isCustom) {
+        const meta = document.createElement('div');
+        meta.className = 'tod-meta';
+        meta.textContent = by === 'you' ? t('customByYou') : t('customByStranger');
+        card.appendChild(meta);
+      }
       messagesEl.appendChild(card); messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
@@ -1503,7 +1563,7 @@
     groupSendBtn.addEventListener('click', sendGroupMessage);
     groupMsgInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendGroupMessage(); } });
 
-    // Fun / Games Menu (Truth or Dare + Tic-Tac-Toe)
+    // Fun / Games Menu (Truth or Dare + Custom T/D + Tic-Tac-Toe)
     funMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (funMenuBtn.disabled) return;
@@ -1513,6 +1573,22 @@
     $('todTruthBtn').addEventListener('click', () => { funDropdown.classList.remove('open'); socket.emit('trigger_tod', { mode: 'truth', lang }); });
     $('todDareBtn').addEventListener('click', () => { funDropdown.classList.remove('open'); socket.emit('trigger_tod', { mode: 'dare', lang }); });
     $('todRandomBtn').addEventListener('click', () => { funDropdown.classList.remove('open'); socket.emit('trigger_tod', { mode: 'random', lang }); });
+    $('todCustomBtn').addEventListener('click', () => {
+      funDropdown.classList.remove('open');
+      setCustomTodMode('truth');
+      customTodInput.value = '';
+      customTodModal.classList.add('open');
+      setTimeout(() => customTodInput.focus(), 60);
+    });
+    pickTruthBtn.addEventListener('click', () => setCustomTodMode('truth'));
+    pickDareBtn.addEventListener('click', () => setCustomTodMode('dare'));
+    $('cancelCustomTodBtn').addEventListener('click', closeCustomTodModal);
+    $('sendCustomTodBtn').addEventListener('click', submitCustomTod);
+    customTodInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCustomTod(); }
+    });
+    customTodModal.addEventListener('click', (e) => { if (e.target === customTodModal) closeCustomTodModal(); });
+
     $('tttInviteBtn').addEventListener('click', () => {
       funDropdown.classList.remove('open');
       socket.emit('ttt_invite');
@@ -1680,8 +1756,11 @@
       hasUnread = true; if (document.hidden) startUnreadTabAlert(); else notifySeenIfVisible();
     });
 
-    // Truth or Dare
-    socket.on('tod_prompt', ({ mode, prompt }) => { addTodCard(mode, prompt); playBeep(640); });
+    // Truth or Dare (Default + Custom)
+    socket.on('tod_prompt', ({ mode, prompt, isCustom, by }) => {
+      addTodCard(mode, prompt, isCustom, by);
+      playBeep(640);
+    });
 
     // Tic-Tac-Toe
     socket.on('ttt_invite_received', () => { if (chatState === 'connected') { tttRequestBanner.classList.add('open'); playBeep(680); } });
