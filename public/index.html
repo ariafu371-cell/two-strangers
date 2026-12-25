@@ -280,6 +280,9 @@
     .close-circle { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 1.1rem; cursor: pointer; display: grid; place-items: center; }
 
     /* Friends & Inbox Styles */
+    .my-nick-bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .my-nick-bar input { flex: 1; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-size: 0.84rem; outline: none; }
+    .my-nick-bar button { padding: 8px 13px; border-radius: 12px; border: none; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.82rem; cursor: pointer; }
     .friend-req-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 7px; }
     .friend-req-actions { display: flex; gap: 6px; }
     .friend-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 7px; cursor: pointer; transition: border-color 0.14s; }
@@ -593,6 +596,10 @@
       <h3>👥 <span data-i18n="friendsInbox">Friends &amp; Inbox</span></h3>
       <button class="close-circle" id="closeFriendsBtn">×</button>
     </div>
+    <div class="my-nick-bar">
+      <input id="myNickInput" type="text" maxlength="18" placeholder="Your nickname..." />
+      <button id="saveNickBtn" type="button" data-i18n="saveNick">Save</button>
+    </div>
     <div id="friendRequestsList"></div>
     <div id="friendsList"></div>
     <div class="dm-box" id="dmBox">
@@ -827,7 +834,7 @@
     const groupMessagesEl = $('groupMessages'), groupTitleText = $('groupTitleText'), groupMemberCount = $('groupMemberCount');
     const groupMsgInput = $('groupMsgInput'), groupSendBtn = $('groupSendBtn'), leaveGroupBtn = $('leaveGroupBtn');
     const groupReplyBar = $('groupReplyBar'), groupReplyWho = $('groupReplyWho'), groupReplyText = $('groupReplyText');
-    const groupNickInput = $('groupNickInput');
+    const groupNickInput = $('groupNickInput'), myNickInput = $('myNickInput');
 
     const settingsOverlay = $('settingsOverlay'), settingsDrawer = $('settingsDrawer'), friendsDrawer = $('friendsDrawer');
     const autoConnectToggle = $('autoConnectToggle'), soundsToggle = $('soundsToggle');
@@ -855,13 +862,15 @@
     let photoAllowed = false, photoRequestPending = false, pendingCompressedPhoto = '';
     let tttBoard = Array(9).fill(''), tttMySymbol = 'X', tttMyTurn = false, tttGameOver = false;
 
-    // Friends & Inbox state
+    // Friends, Nickname & Custom Alias state
     const GUEST_ID_KEY = 'golpoghor_guest_id';
+    const ALIAS_KEY = 'golpoghor_friend_aliases';
     let guestId = localStorage.getItem(GUEST_ID_KEY);
     if (!guestId) {
       guestId = 'g_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
       localStorage.setItem(GUEST_ID_KEY, guestId);
     }
+    let friendAliases = JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}');
     let currentPartnerGuestId = null;
     let friendsState = { friends: [], incomingRequests: [], outgoingRequests: [] };
     let activeFriendId = null;
@@ -873,7 +882,9 @@
 
     soundsToggle.checked = soundsEnabled;
     autoConnectToggle.checked = autoConnect;
-    groupNickInput.value = localStorage.getItem('gg_nick') || '';
+    const savedNick = localStorage.getItem('gg_nick') || '';
+    groupNickInput.value = savedNick;
+    if (myNickInput) myNickInput.value = savedNick;
 
     const i18n = {
       en: {
@@ -890,7 +901,8 @@
         grpAdda: 'Late Night Adda', grpCricket: 'Cricket Fan Club', grpAnime: 'Anime & Manga', grpStudy: 'Study & Career',
         rules: 'Be respectful. You must be 18+ to use this chat.', privacyLink: 'Terms & Privacy Policy',
         report: 'Report Stranger', saveChat: 'Save Chat (.txt)', chatSaved: 'Chat saved!',
-        addFriend: 'Add Friend', friendsInbox: 'Friends & Inbox', unfriend: 'Unfriend',
+        addFriend: 'Add Friend', friendsInbox: 'Friends & Inbox', unfriend: 'Unfriend', saveNick: 'Save',
+        nickUpdated: 'Nickname updated!', friendRenamed: 'Friend name updated!', renamePrompt: 'Enter custom name for this friend:',
         activeNow: 'Active now', offline: 'Offline', noFriends: 'No friends yet. Add someone from a chat!',
         newMessageTab: 'New message', you: 'You', stranger: 'Stranger',
         share: 'Share GolpoGhor', shareDesc: 'Invite friends to chat', backHome: 'Edit Interests',
@@ -944,7 +956,8 @@
         grpAdda: 'রাতের আড্ডা', grpCricket: 'ক্রিকেট আড্ডা', grpAnime: 'অ্যানিমে জোন', grpStudy: 'পড়াশোনা ও ক্যারিয়ার',
         rules: 'ভদ্রতা বজায় রাখুন। চ্যাটটি ১৮+ ইউজারদের জন্য।', privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি',
         report: 'রিপোর্ট করুন', saveChat: 'চ্যাট সেভ (.txt)', chatSaved: 'চ্যাট সেভ হয়েছে!',
-        addFriend: 'অ্যাড ফ্রেন্ড', friendsInbox: 'ফ্রেন্ডস ও ইনবক্স', unfriend: 'আনফ্রেন্ড',
+        addFriend: 'অ্যাড ফ্রেন্ড', friendsInbox: 'ফ্রেন্ডস ও ইনবক্স', unfriend: 'আনফ্রেন্ড', saveNick: 'সেভ',
+        nickUpdated: 'নিকনেম আপডেট হয়েছে!', friendRenamed: 'ফ্রেন্ডের নাম বদলেছে!', renamePrompt: 'ফ্রেন্ডের নতুন নাম দাও:',
         activeNow: 'অ্যাক্টিভ আছে', offline: 'অফলাইন', noFriends: 'এখনো কোনো ফ্রেন্ড নেই। চ্যাট থেকে অ্যাড করো!',
         newMessageTab: 'নতুন মেসেজ', you: 'আপনি', stranger: 'স্ট্রেঞ্জার',
         share: 'লিংক শেয়ার করুন', shareDesc: 'বন্ধুদের সাথে শেয়ার করুন', backHome: 'ইন্টারেস্ট বদলান',
@@ -990,13 +1003,44 @@
     function showToast(msg) { toast.textContent = msg; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 2200); }
     function requireAge(cb) { if (localStorage.getItem('ts_age_ok') === '1') cb(); else { pendingActionAfterAge = cb; ageModal.classList.add('open'); } }
 
-    // Guest registration for Friends & Offline Inbox
+    function getMyNick() {
+      return (myNickInput && myNickInput.value.trim()) || groupNickInput.value.trim() || localStorage.getItem('gg_nick') || 'Guest';
+    }
+
     function registerGuest() {
-      const nick = groupNickInput.value.trim() || localStorage.getItem('gg_nick') || 'Guest';
-      socket.emit('guest_register', { guestId, nickname: nick });
+      socket.emit('guest_register', { guestId, nickname: getMyNick() });
     }
     socket.on('connect', registerGuest);
     registerGuest();
+
+    $('saveNickBtn').addEventListener('click', () => {
+      const nick = (myNickInput ? myNickInput.value : '').trim().slice(0, 18);
+      if (!nick) return;
+      localStorage.setItem('gg_nick', nick);
+      groupNickInput.value = nick;
+      registerGuest();
+      showToast(t('nickUpdated'));
+    });
+
+    function getFriendDisplayName(f) {
+      return friendAliases[f.guestId] || f.nickname || 'Friend';
+    }
+
+    window.__renameFriend = (e, fid, fallbackName) => {
+      e.stopPropagation();
+      const current = friendAliases[fid] || fallbackName || '';
+      const next = prompt(t('renamePrompt'), current);
+      if (next === null) return;
+      const clean = next.trim().slice(0, 24);
+      if (clean) friendAliases[fid] = clean;
+      else delete friendAliases[fid];
+      localStorage.setItem(ALIAS_KEY, JSON.stringify(friendAliases));
+      renderFriendsDrawer();
+      if (activeFriendId === fid) {
+        $('dmTitle').textContent = getFriendDisplayName({ guestId: fid, nickname: fallbackName });
+      }
+      showToast(t('friendRenamed'));
+    };
 
     function updateFriendsBadge() {
       const unread = (friendsState.friends || []).reduce((s, f) => s + (f.unreadCount || 0), 0);
@@ -1025,15 +1069,19 @@
       `).join('');
 
       const list = friendsState.friends || [];
-      listWrap.innerHTML = list.length ? list.map((f) => `
-        <div class="friend-item ${activeFriendId === f.guestId ? 'active' : ''}" onclick="window.__openDM('${f.guestId}')">
-          <div class="friend-meta">
-            <div class="friend-name">${f.online ? '🟢' : '⚫'} ${escapeHtml(f.nickname || 'Friend')}</div>
-            <div class="friend-sub">${f.online ? t('activeNow') : t('offline')}${f.lastMessage ? ' · ' + escapeHtml(f.lastMessage) : ''}</div>
+      listWrap.innerHTML = list.length ? list.map((f) => {
+        const displayName = getFriendDisplayName(f);
+        return `
+          <div class="friend-item ${activeFriendId === f.guestId ? 'active' : ''}" onclick="window.__openDM('${f.guestId}')">
+            <div class="friend-meta">
+              <div class="friend-name">${f.online ? '🟢' : '⚫'} ${escapeHtml(displayName)}</div>
+              <div class="friend-sub">${f.online ? t('activeNow') : t('offline')}${f.lastMessage ? ' · ' + escapeHtml(f.lastMessage) : ''}</div>
+            </div>
+            <button type="button" class="mini-danger-btn" style="color:var(--accent);" onclick="window.__renameFriend(event, '${f.guestId}', '${escapeHtml(f.nickname || 'Friend')}')">✏️</button>
+            ${f.unreadCount ? `<span class="unread-pill">${f.unreadCount}</span>` : ''}
           </div>
-          ${f.unreadCount ? `<span class="unread-pill">${f.unreadCount}</span>` : ''}
-        </div>
-      `).join('') : `<p style="font-size:0.82rem;color:var(--muted);">${t('noFriends')}</p>`;
+        `;
+      }).join('') : `<p style="font-size:0.82rem;color:var(--muted);">${t('noFriends')}</p>`;
     }
 
     function escapeHtml(str) {
@@ -1044,7 +1092,7 @@
     window.__openDM = (friendId) => {
       activeFriendId = friendId;
       const f = (friendsState.friends || []).find((x) => x.guestId === friendId);
-      $('dmTitle').textContent = (f && f.nickname) || 'Inbox';
+      $('dmTitle').textContent = f ? getFriendDisplayName(f) : 'Inbox';
       $('dmBox').classList.add('open');
       $('dmMessages').innerHTML = '';
       renderFriendsDrawer();
@@ -1094,7 +1142,7 @@
       if (!currentPartnerGuestId) return;
       socket.emit('friend_request_send', {
         fromId: guestId,
-        fromNick: groupNickInput.value.trim() || localStorage.getItem('gg_nick') || 'Guest',
+        fromNick: getMyNick(),
         toId: currentPartnerGuestId
       });
     });
@@ -1335,7 +1383,7 @@
 
     $('openGroupsBtn').addEventListener('click', () => requireAge(() => groupsModal.classList.add('open')));
     $('closeGroupsBtn').addEventListener('click', () => groupsModal.classList.remove('open'));
-    document.querySelectorAll('.group-item-btn').forEach((btn) => { btn.addEventListener('click', () => { const nick = groupNickInput.value.trim(); if (nick) localStorage.setItem('gg_nick', nick); groupsModal.classList.remove('open'); socket.emit('join_group', { roomKey: btn.dataset.group, nickname: nick }); registerGuest(); }); });
+    document.querySelectorAll('.group-item-btn').forEach((btn) => { btn.addEventListener('click', () => { const nick = groupNickInput.value.trim(); if (nick) { localStorage.setItem('gg_nick', nick); if (myNickInput) myNickInput.value = nick; } groupsModal.classList.remove('open'); socket.emit('join_group', { roomKey: btn.dataset.group, nickname: nick }); registerGuest(); }); });
 
     function sendGroupMessage() { const text = groupMsgInput.value.trim(); if (!text || !currentGroupKey) return; socket.emit('send_group_message', { text, replyTo: activeGroupReply }); clearGroupReply(); groupMsgInput.value = ''; groupMsgInput.focus(); }
     groupSendBtn.addEventListener('click', sendGroupMessage);
