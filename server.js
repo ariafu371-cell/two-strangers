@@ -899,9 +899,14 @@ io.on('connection', (socket) => {
   });
 
   // ------------------------------------------
-  // TRUTH OR DARE (🎲)
+  // TRUTH OR DARE (DEFAULT + CUSTOM)
   // ------------------------------------------
   socket.on('trigger_tod', (data = {}) => {
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
     const partnerId = activePairs.get(socket.id);
     if (!partnerId) return;
 
@@ -911,14 +916,64 @@ io.on('connection', (socket) => {
     lastMessageTime.set(socket.id, now);
 
     const langKey = data.lang === 'bn' ? 'bn' : 'en';
-    let mode = data.mode === 'truth' || data.mode === 'dare' ? data.mode : (Math.random() < 0.5 ? 'truth' : 'dare');
-    const pool = TOD_DATA[langKey][mode];
-    const prompt = pool[Math.floor(Math.random() * pool.length)];
+    const mode = data.mode === 'truth' || data.mode === 'dare'
+      ? data.mode
+      : (Math.random() < 0.5 ? 'truth' : 'dare');
 
-    socket.emit('tod_prompt', { mode, prompt, by: 'you' });
+    const customText = typeof data.customText === 'string' ? data.customText.trim().slice(0, 180) : '';
+    let prompt = '';
+    let isCustom = false;
+
+    if (customText) {
+      if (linkRegex.test(customText)) {
+        socket.emit('warning_msg', 'Links are blocked for safety.');
+        addModLog('LINK', clientIp, device, `[Custom T/D] Blocked link: "${customText.slice(0, 60)}"`);
+        return;
+      }
+
+      if (containsBlockedContent(customText)) {
+        const strikes = (strikeTracker.get(socket.id) || 0) + 1;
+        strikeTracker.set(socket.id, strikes);
+        addModLog('NSFW', clientIp, device, `[Custom T/D] Strike ${strikes}/3 — "${customText.slice(0, 50)}"`);
+        if (strikes >= 3) {
+          socket.emit('system_error', 'Chat ended due to repeated 18+ / inappropriate words.');
+          disconnectPair(socket.id, true);
+        } else {
+          socket.emit('warning_msg', `18+ or inappropriate words are not allowed! (Warning ${strikes}/3)`);
+        }
+        return;
+      }
+
+      prompt = customText;
+      isCustom = true;
+
+      const roomId = socketToRoom.get(socket.id) || 'Room';
+      const room = activeRooms.get(roomId);
+      const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
+      const msgEntry = {
+        time: now,
+        roomId,
+        senderLabel,
+        ip: clientIp,
+        device,
+        text: `[Custom ${mode.toUpperCase()}] ${prompt}`
+      };
+      if (room) {
+        room.messages.push(msgEntry);
+        if (room.messages.length > 40) room.messages.shift();
+      }
+      liveFeed.unshift(msgEntry);
+      if (liveFeed.length > 80) liveFeed.pop();
+      scheduleAdminPush();
+    } else {
+      const pool = TOD_DATA[langKey][mode];
+      prompt = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    socket.emit('tod_prompt', { mode, prompt, by: 'you', isCustom });
     const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
-      partnerSocket.emit('tod_prompt', { mode, prompt, by: 'stranger' });
+      partnerSocket.emit('tod_prompt', { mode, prompt, by: 'stranger', isCustom });
     }
   });
 
@@ -943,7 +998,7 @@ io.on('connection', (socket) => {
 
     const game = {
       board: Array(9).fill(''),
-      xPlayer: partnerId, // যে ইনভাইট করেছে সে X (প্রথম চাল)
+      xPlayer: partnerId,
       oPlayer: socket.id,
       turn: partnerId
     };
