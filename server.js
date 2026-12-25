@@ -10,7 +10,7 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingTimeout: 20000,
   pingInterval: 25000,
-  maxHttpBufferSize: 1e4
+  maxHttpBufferSize: 2e6 // 2 MB (ভয়েস মেসেজের জন্য বাড়ানো হয়েছে)
 });
 
 const PORT = process.env.PORT || 3000;
@@ -29,6 +29,7 @@ let waitingQueue = [];
 const activePairs = new Map();
 const socketToRoom = new Map();
 const activeRooms = new Map();
+const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন ট্র্যাক করার জন্য
 const lastMessageTime = new Map();
 const floodTracker = new Map();
 const strikeTracker = new Map();
@@ -223,6 +224,7 @@ function disconnectPair(socketId, notifyPartner = true) {
   const roomId = socketToRoom.get(socketId);
   if (roomId) {
     activeRooms.delete(roomId);
+    voiceEnabledRooms.delete(roomId); // চ্যাট শেষ হলে ভয়েস পারমিশন রিসেট
     socketToRoom.delete(socketId);
     socketToRoom.delete(partnerId);
   }
@@ -515,6 +517,106 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
+  // ==========================================
+  // VOICE MESSAGE EVENTS (PERMISSION GATED)
+  // ==========================================
+  socket.on('voice_request', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    if (voiceEnabledRooms.has(roomId)) {
+      socket.emit('voice_accepted');
+      return;
+    }
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('voice_request_received');
+    }
+  });
+
+  socket.on('voice_accept', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    voiceEnabledRooms.add(roomId);
+    socket.emit('voice_accepted');
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('voice_accepted');
+    }
+  });
+
+  socket.on('voice_decline', () => {
+    const partnerId = activePairs.get(socket.id);
+    if (!partnerId) return;
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('voice_declined');
+    }
+  });
+
+  socket.on('send_voice', (data = {}) => {
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    if (!voiceEnabledRooms.has(roomId)) {
+      socket.emit('warning_msg', 'ভয়েস পাঠাতে আগে পারমিশন নিতে হবে!');
+      return;
+    }
+
+    const now = Date.now();
+    const last = lastMessageTime.get(socket.id) || 0;
+    if (now - last < 1200) return;
+    lastMessageTime.set(socket.id, now);
+
+    const audio = typeof data.audio === 'string' ? data.audio : '';
+    if (!audio.startsWith('data:audio/') || audio.length > 1.5e6) {
+      socket.emit('warning_msg', 'ভয়েস মেসেজটি অনেক বড়! একটু ছোট করে পাঠাও।');
+      return;
+    }
+
+    const duration = typeof data.duration === 'number' ? Math.min(Math.max(Math.round(data.duration), 1), 60) : 0;
+
+    totalMessages += 1;
+
+    const room = activeRooms.get(roomId);
+    const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
+    const msgEntry = {
+      time: now,
+      roomId,
+      senderLabel,
+      ip: clientIp,
+      device,
+      text: `🎤 [Voice Message${duration ? ` ${duration}s` : ''}]`
+    };
+
+    if (room) {
+      room.messages.push(msgEntry);
+      if (room.messages.length > 40) room.messages.shift();
+    }
+
+    liveFeed.unshift(msgEntry);
+    if (liveFeed.length > 80) liveFeed.pop();
+
+    socket.emit('voice_sent', { audio, duration });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('receive_voice', { audio, duration });
+    }
+    scheduleAdminPush();
+  });
+
   socket.on('typing', (isTyping) => {
     const partnerId = activePairs.get(socket.id);
     if (!partnerId) return;
@@ -523,13 +625,15 @@ io.on('connection', (socket) => {
       partnerSocket.emit('partner_typing', Boolean(isTyping));
     }
   });
-socket.on('messages_seen', () => {
+
+  socket.on('messages_seen', () => {
     const partnerId = activePairs.get(socket.id);
     if (partnerId) {
       io.to(partnerId).emit('partner_seen');
     }
   });
-socket.on('user_presence', (isAway) => {
+
+  socket.on('user_presence', (isAway) => {
     const partnerId = activePairs.get(socket.id);
     if (partnerId) {
       io.to(partnerId).emit('partner_presence', Boolean(isAway));
@@ -542,6 +646,7 @@ socket.on('user_presence', (isAway) => {
       io.to(partnerId).emit('partner_reaction', { owner, seq, emoji: emoji.slice(0, 8) });
     }
   });
+
   socket.on('stop_chat', () => {
     removeFromQueue(socket.id);
     disconnectPair(socket.id, true);
