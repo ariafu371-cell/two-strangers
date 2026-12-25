@@ -529,6 +529,19 @@ socket.on('messages_seen', () => {
       io.to(partnerId).emit('partner_seen');
     }
   });
+socket.on('user_presence', (isAway) => {
+    const partnerId = activePairs.get(socket.id);
+    if (partnerId) {
+      io.to(partnerId).emit('partner_presence', Boolean(isAway));
+    }
+  });
+
+  socket.on('react_message', ({ owner, seq, emoji }) => {
+    const partnerId = activePairs.get(socket.id);
+    if (partnerId && (owner === 'you' || owner === 'stranger') && typeof seq === 'number' && typeof emoji === 'string') {
+      io.to(partnerId).emit('partner_reaction', { owner, seq, emoji: emoji.slice(0, 8) });
+    }
+  });
   socket.on('stop_chat', () => {
     removeFromQueue(socket.id);
     disconnectPair(socket.id, true);
