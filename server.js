@@ -10,7 +10,7 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingTimeout: 20000,
   pingInterval: 25000,
-  maxHttpBufferSize: 2e6 // 2 MB (ভয়েস মেসেজের জন্য বাড়ানো হয়েছে)
+  maxHttpBufferSize: 3e6 // 3 MB (ভয়েস ও ছবির জন্য)
 });
 
 const PORT = process.env.PORT || 3000;
@@ -30,6 +30,7 @@ const activePairs = new Map();
 const socketToRoom = new Map();
 const activeRooms = new Map();
 const voiceEnabledRooms = new Set(); // ভয়েস পারমিশন ট্র্যাক করার জন্য
+const photoEnabledRooms = new Set(); // ছবি পারমিশন ট্র্যাক করার জন্য
 const lastMessageTime = new Map();
 const floodTracker = new Map();
 const strikeTracker = new Map();
@@ -225,6 +226,7 @@ function disconnectPair(socketId, notifyPartner = true) {
   if (roomId) {
     activeRooms.delete(roomId);
     voiceEnabledRooms.delete(roomId); // চ্যাট শেষ হলে ভয়েস পারমিশন রিসেট
+    photoEnabledRooms.delete(roomId); // চ্যাট শেষ হলে ছবি পারমিশন রিসেট
     socketToRoom.delete(socketId);
     socketToRoom.delete(partnerId);
   }
@@ -613,6 +615,106 @@ io.on('connection', (socket) => {
     const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) {
       partnerSocket.emit('receive_voice', { audio, duration });
+    }
+    scheduleAdminPush();
+  });
+
+  // ==========================================
+  // PHOTO SHARING EVENTS (PERMISSION GATED)
+  // ==========================================
+  socket.on('photo_request', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    if (photoEnabledRooms.has(roomId)) {
+      socket.emit('photo_accepted');
+      return;
+    }
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('photo_request_received');
+    }
+  });
+
+  socket.on('photo_accept', () => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    photoEnabledRooms.add(roomId);
+    socket.emit('photo_accepted');
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('photo_accepted');
+    }
+  });
+
+  socket.on('photo_decline', () => {
+    const partnerId = activePairs.get(socket.id);
+    if (!partnerId) return;
+
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('photo_declined');
+    }
+  });
+
+  socket.on('send_photo', (data = {}) => {
+    if (isIpBanned(clientIp)) {
+      kickSocketById(socket.id, 'Your access is temporarily restricted.');
+      return;
+    }
+
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId) return;
+
+    if (!photoEnabledRooms.has(roomId)) {
+      socket.emit('warning_msg', 'ছবি পাঠাতে আগে পারমিশন নিতে হবে!');
+      return;
+    }
+
+    const now = Date.now();
+    const last = lastMessageTime.get(socket.id) || 0;
+    if (now - last < 1500) return;
+    lastMessageTime.set(socket.id, now);
+
+    const image = typeof data.image === 'string' ? data.image : '';
+    if (!image.startsWith('data:image/') || image.length > 2.2e6) {
+      socket.emit('warning_msg', 'ছবিটি অনেক বড়! একটু ছোট ছবি পাঠাও।');
+      return;
+    }
+
+    const viewOnce = Boolean(data.viewOnce);
+
+    totalMessages += 1;
+
+    const room = activeRooms.get(roomId);
+    const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
+    const msgEntry = {
+      time: now,
+      roomId,
+      senderLabel,
+      ip: clientIp,
+      device,
+      text: `📷 [Photo${viewOnce ? ' · View Once' : ''}]`
+    };
+
+    if (room) {
+      room.messages.push(msgEntry);
+      if (room.messages.length > 40) room.messages.shift();
+    }
+
+    liveFeed.unshift(msgEntry);
+    if (liveFeed.length > 80) liveFeed.pop();
+
+    socket.emit('photo_sent', { image, viewOnce });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) {
+      partnerSocket.emit('receive_photo', { image, viewOnce });
     }
     scheduleAdminPush();
   });
