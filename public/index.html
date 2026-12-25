@@ -790,6 +790,54 @@
       gap: 5px;
     }
 
+    /* Photo Message Bubble */
+    .bubble.photo-bubble {
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 260px;
+    }
+
+    .chat-photo-img {
+      width: 100%;
+      max-width: 245px;
+      max-height: 260px;
+      object-fit: cover;
+      border-radius: 14px;
+      display: block;
+      cursor: zoom-in;
+    }
+
+    .view-once-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .view-once-pill.opened {
+      opacity: 0.65;
+      font-style: italic;
+      cursor: default;
+    }
+
+    .vo-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1.5px dashed currentColor;
+      display: grid;
+      place-items: center;
+      font-size: 0.72rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
     .reaction-badge {
       position: absolute;
       bottom: -10px;
@@ -890,8 +938,8 @@
       40% { transform: translateY(-4px); opacity: 1; }
     }
 
-    /* Voice Permission Request Banner */
-    .voice-req-banner {
+    /* Permission Request Banners (Voice & Photo) */
+    .perm-req-banner {
       display: none;
       align-items: center;
       justify-content: space-between;
@@ -905,11 +953,11 @@
       animation: fadeUp 0.2s ease;
     }
 
-    .voice-req-banner.open {
+    .perm-req-banner.open {
       display: flex;
     }
 
-    .voice-req-text {
+    .perm-req-text {
       font-size: 0.84rem;
       font-weight: 700;
       color: var(--text);
@@ -918,7 +966,7 @@
       gap: 7px;
     }
 
-    .voice-req-actions {
+    .perm-req-actions {
       display: flex;
       gap: 6px;
       flex-shrink: 0;
@@ -1019,19 +1067,20 @@
       display: flex;
       align-items: center;
       padding: 0 6px;
-      gap: 4px;
+      gap: 3px;
       min-width: 0;
     }
 
     #emojiBtn,
-    #voiceBtn {
+    #voiceBtn,
+    #photoBtn {
       width: 32px;
       height: 32px;
       border-radius: 50%;
       border: none;
       background: transparent;
       color: var(--muted);
-      font-size: 1.12rem;
+      font-size: 1.1rem;
       cursor: pointer;
       display: grid;
       place-items: center;
@@ -1040,15 +1089,18 @@
     }
 
     #emojiBtn:hover:not(:disabled),
-    #voiceBtn:hover:not(:disabled) {
+    #voiceBtn:hover:not(:disabled),
+    #photoBtn:hover:not(:disabled) {
       background: var(--border);
       transform: scale(1.06);
     }
 
     #emojiBtn:disabled,
-    #voiceBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+    #voiceBtn:disabled,
+    #photoBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    #voiceBtn.allowed {
+    #voiceBtn.allowed,
+    #photoBtn.allowed {
       color: var(--accent);
       background: var(--accent-soft);
     }
@@ -1293,7 +1345,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.55);
+      background: rgba(15, 23, 42, 0.65);
       display: none;
       align-items: center;
       justify-content: center;
@@ -1334,6 +1386,56 @@
       cursor: pointer;
     }
 
+    /* Photo Preview & Lightbox */
+    .photo-preview-img {
+      width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+      border-radius: 14px;
+      background: var(--surface-2);
+      margin-bottom: 14px;
+      display: block;
+    }
+
+    .view-once-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      cursor: pointer;
+    }
+
+    .photo-viewer-box {
+      position: relative;
+      max-width: 92vw;
+      max-height: 88dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .photo-viewer-box img {
+      max-width: 92vw;
+      max-height: 78dvh;
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+      object-fit: contain;
+    }
+
+    .viewer-note {
+      background: rgba(15, 23, 42, 0.85);
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+
     #toast {
       position: fixed;
       bottom: 26px;
@@ -1362,8 +1464,8 @@
       .card { padding: 24px 18px 20px; border-radius: 22px; }
       .card h1 { font-size: 1.5rem; }
       .settings-drawer { top: 10px; right: 10px; bottom: 10px; }
-      .voice-req-banner { flex-direction: column; align-items: stretch; }
-      .voice-req-actions { justify-content: flex-end; }
+      .perm-req-banner { flex-direction: column; align-items: stretch; }
+      .perm-req-actions { justify-content: flex-end; }
     }
   </style>
 </head>
@@ -1463,14 +1565,26 @@
     <div id="typingIndicator"></div>
 
     <!-- Incoming Voice Request Banner -->
-    <div class="voice-req-banner" id="voiceRequestBanner">
-      <div class="voice-req-text">
+    <div class="perm-req-banner" id="voiceRequestBanner">
+      <div class="perm-req-text">
         <span>🎤</span>
         <span data-i18n="voiceReqPrompt">Stranger wants to send voice messages.</span>
       </div>
-      <div class="voice-req-actions">
+      <div class="perm-req-actions">
         <button type="button" class="vr-btn decline" id="declineVoiceBtn" data-i18n="decline">Decline</button>
         <button type="button" class="vr-btn accept" id="acceptVoiceBtn" data-i18n="accept">Accept</button>
+      </div>
+    </div>
+
+    <!-- Incoming Photo Request Banner -->
+    <div class="perm-req-banner" id="photoRequestBanner">
+      <div class="perm-req-text">
+        <span>📷</span>
+        <span data-i18n="photoReqPrompt">Stranger wants to share photos.</span>
+      </div>
+      <div class="perm-req-actions">
+        <button type="button" class="vr-btn decline" id="declinePhotoBtn" data-i18n="decline">Decline</button>
+        <button type="button" class="vr-btn accept" id="acceptPhotoBtn" data-i18n="accept">Accept</button>
       </div>
     </div>
 
@@ -1481,6 +1595,8 @@
         <div class="input-pill-box">
           <button type="button" id="emojiBtn" title="Emoji" disabled>😊</button>
           <input type="text" id="msgInput" placeholder="Type a message..." autocomplete="off" disabled />
+          <input type="file" id="photoInput" accept="image/*" style="display:none;" />
+          <button type="button" id="photoBtn" title="Send Photo" disabled>📷</button>
           <button type="button" id="voiceBtn" title="Voice Message" disabled>🎤</button>
         </div>
         <button id="sendBtn" disabled title="Send">
@@ -1565,6 +1681,37 @@
     </div>
   </aside>
 
+  <!-- Photo Preview & View Once Modal -->
+  <div class="modal-backdrop" id="photoPreviewModal">
+    <div class="modal">
+      <h2 data-i18n="sendPhotoTitle">Send Photo</h2>
+      <img id="photoPreviewImg" class="photo-preview-img" alt="Preview" />
+      <label class="view-once-row">
+        <div class="setting-info">
+          <span class="setting-title" data-i18n="viewOnceTitle">View Once</span>
+          <span class="setting-desc" data-i18n="viewOnceDesc">Disappears right after opening</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="viewOnceCheckbox" />
+          <span class="slider"></span>
+        </span>
+      </label>
+      <div class="modal-actions">
+        <button class="sec-btn" id="cancelPhotoSendBtn" data-i18n="cancel">Cancel</button>
+        <button class="primary-btn" style="width:auto; padding:10px 20px; font-size:0.9rem;" id="confirmPhotoSendBtn" data-i18n="sendBtnText">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Photo Lightbox Modal -->
+  <div class="modal-backdrop" id="photoViewerModal">
+    <div class="photo-viewer-box">
+      <img id="photoViewerImg" alt="Shared photo" />
+      <div class="viewer-note" id="photoViewerNote" style="display:none;"></div>
+      <button class="sec-btn" id="closePhotoViewerBtn" data-i18n="close">Close</button>
+    </div>
+  </div>
+
   <!-- 18+ Consent Modal -->
   <div class="modal-backdrop" id="ageModal">
     <div class="modal">
@@ -1620,6 +1767,20 @@
     const voiceRequestBanner = document.getElementById('voiceRequestBanner');
     const acceptVoiceBtn = document.getElementById('acceptVoiceBtn');
     const declineVoiceBtn = document.getElementById('declineVoiceBtn');
+    const photoBtn = document.getElementById('photoBtn');
+    const photoInput = document.getElementById('photoInput');
+    const photoRequestBanner = document.getElementById('photoRequestBanner');
+    const acceptPhotoBtn = document.getElementById('acceptPhotoBtn');
+    const declinePhotoBtn = document.getElementById('declinePhotoBtn');
+    const photoPreviewModal = document.getElementById('photoPreviewModal');
+    const photoPreviewImg = document.getElementById('photoPreviewImg');
+    const viewOnceCheckbox = document.getElementById('viewOnceCheckbox');
+    const cancelPhotoSendBtn = document.getElementById('cancelPhotoSendBtn');
+    const confirmPhotoSendBtn = document.getElementById('confirmPhotoSendBtn');
+    const photoViewerModal = document.getElementById('photoViewerModal');
+    const photoViewerImg = document.getElementById('photoViewerImg');
+    const photoViewerNote = document.getElementById('photoViewerNote');
+    const closePhotoViewerBtn = document.getElementById('closePhotoViewerBtn');
     const msgInput = document.getElementById('msgInput');
     const sendBtn = document.getElementById('sendBtn');
     const reportBtn = document.getElementById('reportBtn');
@@ -1687,6 +1848,11 @@
     let recordStartTime = 0;
     let recordTimerInterval = null;
     const MAX_VOICE_SECONDS = 30;
+
+    // Photo sharing states
+    let photoAllowed = false;
+    let photoRequestPending = false;
+    let pendingCompressedPhoto = '';
 
     let lang = localStorage.getItem('gg_lang') || 'en';
     let themeMode = localStorage.getItem('gg_theme') || 'light';
@@ -1773,7 +1939,21 @@
         voiceEnabledMsg: '🎤 Voice messaging enabled! Tap the mic button to record.',
         voiceDeclinedMsg: 'Stranger declined voice messaging.',
         micDenied: 'Microphone permission denied! Please allow mic access.',
-        voiceLabel: 'Voice message'
+        voiceLabel: 'Voice message',
+        photoReqPrompt: 'Stranger wants to share photos.',
+        photoReqSent: '📷 Photo request sent. Waiting for stranger to accept...',
+        photoReqAlready: 'Photo request already sent. Waiting for reply...',
+        photoEnabledMsg: '📷 Photo sharing enabled! Tap 📷 to send a photo.',
+        photoDeclinedMsg: 'Stranger declined photo sharing.',
+        sendPhotoTitle: 'Send Photo',
+        viewOnceTitle: 'View Once',
+        viewOnceDesc: 'Disappears right after opening',
+        sendBtnText: 'Send',
+        viewOnceTap: 'Photo · Tap to view once',
+        viewOnceSent: 'Photo (View Once)',
+        viewOnceOpened: 'Opened',
+        viewOnceViewerNote: 'View Once — this photo will disappear when closed',
+        photoError: 'Could not read that image. Try another photo.'
       },
       bn: {
         online: 'অনলাইন',
@@ -1851,7 +2031,21 @@
         voiceEnabledMsg: '🎤 ভয়েস মেসেজ চালু হয়েছে! এখন 🎤 চেপে রেকর্ড করুন।',
         voiceDeclinedMsg: 'স্ট্রেঞ্জার ভয়েস রিকোয়েস্ট বাতিল করেছেন।',
         micDenied: 'মাইক্রোফোন পারমিশন দেওয়া হয়নি! ব্রাউজার থেকে পারমিশন দিন।',
-        voiceLabel: 'ভয়েস মেসেজ'
+        voiceLabel: 'ভয়েস মেসেজ',
+        photoReqPrompt: 'স্ট্রেঞ্জার ছবি পাঠাতে চান।',
+        photoReqSent: '📷 ছবি পাঠানোর রিকোয়েস্ট গেছে। এক্সেপ্ট করার জন্য অপেক্ষা করুন...',
+        photoReqAlready: 'ছবির রিকোয়েস্ট আগেই পাঠানো হয়েছে, উত্তরের জন্য অপেক্ষা করুন...',
+        photoEnabledMsg: '📷 ছবি শেয়ারিং চালু হয়েছে! এখন 📷 চেপে ছবি পাঠান।',
+        photoDeclinedMsg: 'স্ট্রেঞ্জার ছবি পাঠানোর রিকোয়েস্ট বাতিল করেছেন।',
+        sendPhotoTitle: 'ছবি পাঠান',
+        viewOnceTitle: 'View Once (একবার দেখা যাবে)',
+        viewOnceDesc: 'একবার দেখার পরই ছবিটা মুছে যাবে',
+        sendBtnText: 'পাঠান',
+        viewOnceTap: 'ছবি · দেখতে ট্যাপ করুন',
+        viewOnceSent: 'ছবি (View Once)',
+        viewOnceOpened: 'দেখা হয়ে গেছে',
+        viewOnceViewerNote: 'View Once — বন্ধ করলেই ছবিটা মুছে যাবে',
+        photoError: 'ছবিটা লোড করা যায়নি। অন্য ছবি চেষ্টা করুন।'
       }
     };
 
@@ -1913,6 +2107,96 @@
       voiceRequestPending = false;
       voiceRequestBanner.classList.remove('open');
       updateVoiceBtnUI();
+    }
+
+    /* Photo Helpers */
+    function updatePhotoBtnUI() {
+      photoBtn.classList.toggle('allowed', photoAllowed);
+    }
+
+    function closePhotoPreview() {
+      photoPreviewModal.classList.remove('open');
+      photoPreviewImg.src = '';
+      pendingCompressedPhoto = '';
+      photoInput.value = '';
+      viewOnceCheckbox.checked = false;
+    }
+
+    function closePhotoViewer() {
+      photoViewerModal.classList.remove('open');
+      photoViewerImg.src = '';
+      photoViewerNote.style.display = 'none';
+    }
+
+    function openPhotoViewer(src, isViewOnce = false) {
+      photoViewerImg.src = src;
+      if (isViewOnce) {
+        photoViewerNote.textContent = t('viewOnceViewerNote');
+        photoViewerNote.style.display = 'block';
+      } else {
+        photoViewerNote.style.display = 'none';
+      }
+      photoViewerModal.classList.add('open');
+    }
+
+    function resetPhotoState() {
+      photoAllowed = false;
+      photoRequestPending = false;
+      photoRequestBanner.classList.remove('open');
+      closePhotoPreview();
+      closePhotoViewer();
+      updatePhotoBtnUI();
+    }
+
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Read error'));
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Image error'));
+          img.onload = () => {
+            const MAX_DIM = 1080;
+            let { width, height } = img;
+            if (width > MAX_DIM || height > MAX_DIM) {
+              if (width > height) {
+                height = Math.round((height * MAX_DIM) / width);
+                width = MAX_DIM;
+              } else {
+                width = Math.round((width * MAX_DIM) / height);
+                height = MAX_DIM;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+            resolve(dataUrl);
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function handlePhotoBtnClick() {
+      if (chatState !== 'connected' || photoBtn.disabled) return;
+
+      if (!photoAllowed) {
+        if (photoRequestPending) {
+          showToast(t('photoReqAlready'));
+          return;
+        }
+        photoRequestPending = true;
+        socket.emit('photo_request');
+        addSystemMessage(t('photoReqSent'), 'pill');
+        return;
+      }
+
+      photoInput.value = '';
+      photoInput.click();
     }
 
     async function startVoiceRecording() {
@@ -2111,6 +2395,7 @@
       clearTimeout(autoConnectTimer);
       clearUnreadTabAlert();
       resetVoiceState();
+      resetPhotoState();
       if (chatState === 'connected' || chatState === 'searching') {
         socket.emit('stop_chat');
       }
@@ -2415,6 +2700,77 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
+    function addPhotoMessage(sender, imageSrc, viewOnce = false) {
+      removeIcebreakers();
+      const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq;
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      chatTranscript.push({
+        time: timeStr,
+        sender: sender === 'you' ? t('you') : t('stranger'),
+        text: `[Photo${viewOnce ? ' · View Once' : ''}]`
+      });
+      saveChatMenuBtn.style.display = 'flex';
+
+      const row = document.createElement('div');
+      row.className = `msg-row ${sender}`;
+      row.dataset.msgKey = `${sender}-${seq}`;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'bubble-wrap';
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble photo-bubble';
+      bubble.title = timeStr;
+
+      if (viewOnce) {
+        let oneTimeData = imageSrc;
+        let isOpened = false;
+
+        const pill = document.createElement('div');
+        pill.className = 'view-once-pill';
+        pill.innerHTML = `<span class="vo-badge">1</span><span>${sender === 'you' ? t('viewOnceSent') : t('viewOnceTap')}</span>`;
+
+        if (sender === 'stranger') {
+          pill.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (isOpened || !oneTimeData) return;
+            isOpened = true;
+            const tempSrc = oneTimeData;
+            oneTimeData = '';
+            pill.classList.add('opened');
+            pill.innerHTML = `<span>👁️</span><span>${t('viewOnceOpened')}</span>`;
+            openPhotoViewer(tempSrc, true);
+          });
+        } else {
+          pill.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openReactionBar(row, sender, seq);
+          });
+        }
+        bubble.appendChild(pill);
+      } else {
+        const imgEl = document.createElement('img');
+        imgEl.className = 'chat-photo-img';
+        imgEl.src = imageSrc;
+        imgEl.alt = 'Shared photo';
+        imgEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openPhotoViewer(imageSrc, false);
+        });
+        bubble.appendChild(imgEl);
+        bubble.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openReactionBar(row, sender, seq);
+        });
+      }
+
+      wrap.appendChild(bubble);
+      row.appendChild(wrap);
+      messagesEl.appendChild(row);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
     function setTyping(isTyping) {
       if (!isTyping) {
         typingIndicator.innerHTML = '';
@@ -2441,6 +2797,7 @@
       sendBtn.disabled = !enabled;
       emojiBtn.disabled = !enabled;
       voiceBtn.disabled = !enabled;
+      photoBtn.disabled = !enabled;
       if (!enabled) emojiPicker.classList.remove('open');
     }
 
@@ -2448,6 +2805,7 @@
       clearTimeout(autoConnectTimer);
       clearUnreadTabAlert();
       resetVoiceState();
+      resetPhotoState();
       if (tagInput.value.trim()) {
         const clean = tagInput.value.trim().slice(0, 20);
         if (!tags.some((x) => x.toLowerCase() === clean.toLowerCase()) && tags.length < 5) {
@@ -2510,6 +2868,7 @@
         socket.emit('stop_chat');
         removeSearchRadar();
         resetVoiceState();
+        resetPhotoState();
         chatState = 'disconnected';
         confirmStop = false;
         hasUnread = false;
@@ -2524,6 +2883,7 @@
       } else {
         socket.emit('stop_chat');
         resetVoiceState();
+        resetPhotoState();
         chatState = 'disconnected';
         confirmStop = false;
         hasUnread = false;
@@ -2565,12 +2925,14 @@
     actionBtn.addEventListener('click', handleActionClick);
     sendBtn.addEventListener('click', sendMessage);
     voiceBtn.addEventListener('click', handleVoiceBtnClick);
+    photoBtn.addEventListener('click', handlePhotoBtnClick);
     chatHomeBtn.addEventListener('click', goHome);
     landingHomeBtn.addEventListener('click', goHome);
     menuHomeBtn.addEventListener('click', goHome);
     editInterestsRow.addEventListener('click', goHome);
     saveChatMenuBtn.addEventListener('click', downloadChatTranscript);
 
+    // Voice Permission Buttons
     acceptVoiceBtn.addEventListener('click', () => {
       voiceRequestBanner.classList.remove('open');
       socket.emit('voice_accept');
@@ -2579,6 +2941,54 @@
     declineVoiceBtn.addEventListener('click', () => {
       voiceRequestBanner.classList.remove('open');
       socket.emit('voice_decline');
+    });
+
+    // Photo Permission & Preview Buttons
+    acceptPhotoBtn.addEventListener('click', () => {
+      photoRequestBanner.classList.remove('open');
+      socket.emit('photo_accept');
+    });
+
+    declinePhotoBtn.addEventListener('click', () => {
+      photoRequestBanner.classList.remove('open');
+      socket.emit('photo_decline');
+    });
+
+    photoInput.addEventListener('change', async () => {
+      const file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      try {
+        const compressed = await compressImageFile(file);
+        pendingCompressedPhoto = compressed;
+        photoPreviewImg.src = compressed;
+        viewOnceCheckbox.checked = false;
+        photoPreviewModal.classList.add('open');
+      } catch (_) {
+        showToast(t('photoError'));
+      }
+    });
+
+    cancelPhotoSendBtn.addEventListener('click', closePhotoPreview);
+
+    confirmPhotoSendBtn.addEventListener('click', () => {
+      if (!pendingCompressedPhoto || chatState !== 'connected') {
+        closePhotoPreview();
+        return;
+      }
+      socket.emit('send_photo', {
+        image: pendingCompressedPhoto,
+        viewOnce: viewOnceCheckbox.checked
+      });
+      closePhotoPreview();
+    });
+
+    closePhotoViewerBtn.addEventListener('click', closePhotoViewer);
+    photoViewerModal.addEventListener('click', (e) => {
+      if (e.target === photoViewerModal) closePhotoViewer();
+    });
+
+    photoPreviewModal.addEventListener('click', (e) => {
+      if (e.target === photoPreviewModal) closePhotoPreview();
     });
 
     emojiBtn.addEventListener('click', (e) => {
@@ -2659,7 +3069,11 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (settingsDrawer.classList.contains('open')) {
+        if (photoViewerModal.classList.contains('open')) {
+          closePhotoViewer();
+        } else if (photoPreviewModal.classList.contains('open')) {
+          closePhotoPreview();
+        } else if (settingsDrawer.classList.contains('open')) {
           closeSettings();
         } else if (emojiPicker.classList.contains('open')) {
           emojiPicker.classList.remove('open');
@@ -2674,6 +3088,7 @@
       if (chatState !== 'connected') return;
       socket.emit('report_partner');
       resetVoiceState();
+      resetPhotoState();
       chatState = 'disconnected';
       confirmStop = false;
       hasUnread = false;
@@ -2698,6 +3113,7 @@
       clearTimeout(autoConnectTimer);
       clearUnreadTabAlert();
       resetVoiceState();
+      resetPhotoState();
       chatState = 'connected';
       confirmStop = false;
       hasUnread = false;
@@ -2777,6 +3193,46 @@
       }
     });
 
+    // Photo Socket Events
+    socket.on('photo_request_received', () => {
+      if (chatState !== 'connected' || photoAllowed) return;
+      photoRequestBanner.classList.add('open');
+      playBeep(680);
+    });
+
+    socket.on('photo_accepted', () => {
+      if (chatState !== 'connected') return;
+      photoAllowed = true;
+      photoRequestPending = false;
+      photoRequestBanner.classList.remove('open');
+      updatePhotoBtnUI();
+      addSystemMessage(t('photoEnabledMsg'), 'match-tag');
+      playBeep(760);
+    });
+
+    socket.on('photo_declined', () => {
+      if (chatState !== 'connected') return;
+      photoRequestPending = false;
+      addSystemMessage(t('photoDeclinedMsg'), 'pill');
+    });
+
+    socket.on('photo_sent', ({ image, viewOnce }) => {
+      clearSeenLabels();
+      addPhotoMessage('you', image, viewOnce);
+    });
+
+    socket.on('receive_photo', ({ image, viewOnce }) => {
+      setTyping(false);
+      addPhotoMessage('stranger', image, viewOnce);
+      playBeep(580);
+      hasUnread = true;
+      if (document.hidden) {
+        startUnreadTabAlert();
+      } else {
+        notifySeenIfVisible();
+      }
+    });
+
     socket.on('partner_seen', () => {
       clearSeenLabels();
       const myMsgs = messagesEl.querySelectorAll('.msg-row.you');
@@ -2810,6 +3266,7 @@
 
     socket.on('partner_disconnected', () => {
       resetVoiceState();
+      resetPhotoState();
       chatState = 'disconnected';
       confirmStop = false;
       hasUnread = false;
@@ -2833,6 +3290,7 @@
     socket.on('system_error', (msg) => {
       removeSearchRadar();
       resetVoiceState();
+      resetPhotoState();
       chatState = 'disconnected';
       hasUnread = false;
       setInputsEnabled(false);
