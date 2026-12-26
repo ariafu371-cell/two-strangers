@@ -3,6 +3,14 @@ const http = require('http');
 const { Server } = require('socket.io');
 const mongoose = require('mongoose');
 const path = require('path');
+const webpush = require('web-push');
+
+const VAPID_PUBLIC = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
+const pushReady = Boolean(VAPID_PUBLIC && VAPID_PRIVATE);
+if (pushReady) {
+  webpush.setVapidDetails('mailto:admin@golpoghor.com', VAPID_PUBLIC, VAPID_PRIVATE);
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -23,6 +31,10 @@ app.get('/ping', (req, res) => {
   res.status(200).send('OK');
 });
 
+app.get('/vapid-public-key', (req, res) => {
+  res.json({ key: VAPID_PUBLIC });
+});
+
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
@@ -40,6 +52,7 @@ const userSchema = new mongoose.Schema({
   noteUpdatedAt: { type: Date, default: null },
   friends: [{ type: String }],
   blocked: [{ type: String }],
+  pushSubscriptions: [{ type: mongoose.Schema.Types.Mixed }],
   incomingRequests: [{ fromId: String, fromNick: String, at: { type: Date, default: Date.now } }],
   outgoingRequests: [{ toId: String }],
   lastSeen: { type: Date, default: Date.now }
@@ -81,6 +94,37 @@ function emitToGuest(guestId, event, payload) {
   if (!set) return;
   for (const sid of set) {
     io.to(sid).emit(event, payload);
+  }
+}
+
+async function sendPushToGuest(targetGuestId, title, body) {
+  if (!dbReady || !pushReady || !targetGuestId) return;
+  try {
+    const user = await User.findOne({ guestId: targetGuestId }).lean();
+    const subs = (user && user.pushSubscriptions) || [];
+    if (!subs.length) return;
+
+    const payload = JSON.stringify({ title, body, url: '/' });
+    const deadEndpoints = [];
+
+    await Promise.all(subs.map(async (sub) => {
+      try {
+        await webpush.sendNotification(sub, payload);
+      } catch (err) {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          deadEndpoints.push(sub.endpoint);
+        }
+      }
+    }));
+
+    if (deadEndpoints.length) {
+      await User.updateOne(
+        { guestId: targetGuestId },
+        { $pull: { pushSubscriptions: { endpoint: { $in: deadEndpoints } } } }
+      );
+    }
+  } catch (err) {
+    console.error('Push send error:', err.message);
   }
 }
 
@@ -135,6 +179,7 @@ async function ensureGuestUser(guestId, nickname) {
         guestId: cleanId,
         friends: [],
         blocked: [],
+        pushSubscriptions: [],
         incomingRequests: [],
         outgoingRequests: [],
         note: '',
@@ -787,6 +832,20 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('save_push_sub', async ({ guestId, subscription } = {}) => {
+    if (!dbReady || !guestId || !subscription || !subscription.endpoint) return;
+    const cleanId = String(guestId).trim().slice(0, 64);
+    await ensureGuestUser(cleanId);
+    await User.updateOne(
+      { guestId: cleanId },
+      { $pull: { pushSubscriptions: { endpoint: subscription.endpoint } } }
+    );
+    await User.updateOne(
+      { guestId: cleanId },
+      { $push: { pushSubscriptions: subscription } }
+    );
+  });
+
   socket.on('guest_set_note', async ({ guestId, note } = {}) => {
     if (!dbReady || !guestId) return;
     const cleanId = String(guestId).trim().slice(0, 64);
@@ -836,6 +895,7 @@ io.on('connection', (socket) => {
     socket.emit('friend_notice', { message: 'Friend request sent!' });
     await pushFriendsPayload(cleanFrom);
     await pushFriendsPayload(cleanTo);
+    sendPushToGuest(cleanTo, 'GolpoGhor', `${sender.nickname || 'Someone'} sent you a friend request!`);
   });
 
   socket.on('friend_request_respond', async ({ guestId, fromId, accept } = {}) => {
@@ -1016,6 +1076,7 @@ io.on('connection', (socket) => {
 
     await pushFriendsPayload(fromId);
     await pushFriendsPayload(toId);
+    sendPushToGuest(toId, sender.nickname || 'New Message', finalText.slice(0, 80));
   });
 
   socket.on('dm_react', async ({ guestId, friendId, msgId, emoji } = {}) => {
