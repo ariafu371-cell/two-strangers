@@ -554,6 +554,7 @@
         <div class="msg-topbar">
           <div class="msg-topbar-left"><button type="button" class="msg-back-btn" id="closeMessagesBtn" title="Back">‹</button><h2 data-i18n="messagesTitle">Messages</h2></div>
           <div class="msg-topbar-actions">
+            <button type="button" class="msg-circle-btn" id="enablePushBtn" title="Enable Notifications">🔔</button>
             <button type="button" class="msg-circle-btn" id="openBlockedBtn" title="Blocked Users">🚫</button>
             <button type="button" class="msg-circle-btn" id="editMyNickBtn" title="Edit Nickname">✏️</button>
             <button type="button" class="msg-circle-btn" id="toggleMsgSearchBtn" title="Search">🔍</button>
@@ -1042,9 +1043,44 @@
     socket.on('partner_disconnected', () => { resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false); reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); setTyping(false); closeAllReactionBars(); removeIcebreakers(); setStatus('disconnected', t('disconnected')); addSystemMessage(t('disconnected'), 'pill'); appendPostChatSaveButton(); updateActionButton(); if (autoConnect) autoConnectTimer = setTimeout(() => { if (chatState === 'disconnected') beginSearchNow(); }, 1600); });
     socket.on('system_error', (msg) => { $('searchRadar')?.remove(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; hasUnread = false; setInputsEnabled(false); setTyping(false); setStatus('disconnected', msg); addSystemMessage(msg, 'warn'); updateActionButton(); });
 
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(base64);
+      return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+    }
+
+    async function enablePushNotifications() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        return showToast('Notifications not supported on this browser.');
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return showToast('Notification permission denied.');
+
+      try {
+        const res = await fetch('/vapid-public-key');
+        const { key } = await res.json();
+        if (!key) return showToast('Push keys not configured on server yet.');
+
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(key)
+          });
+        }
+        socket.emit('save_push_sub', { guestId, subscription: sub.toJSON() });
+        showToast('🔔 Notifications enabled!');
+      } catch (_) {
+        showToast('Could not enable notifications.');
+      }
+    }
+
+    $('enablePushBtn').addEventListener('click', enablePushNotifications);
+
     applyTheme(themeMode); applyLanguage(); updateInterestsStatus();
     if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   </script>
 </body>
 </html>
-  
