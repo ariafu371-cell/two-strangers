@@ -31,11 +31,15 @@ app.get('/admin', (req, res) => {
 // MONGODB / MONGOOSE (FRIENDS & MESSENGER)
 // ==========================================
 let dbReady = false;
+const NOTE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 const userSchema = new mongoose.Schema({
   guestId: { type: String, unique: true, required: true },
   nickname: { type: String, default: 'Guest' },
+  note: { type: String, default: '' },
+  noteUpdatedAt: { type: Date, default: null },
   friends: [{ type: String }],
+  blocked: [{ type: String }],
   incomingRequests: [{ fromId: String, fromNick: String, at: { type: Date, default: Date.now } }],
   outgoingRequests: [{ toId: String }],
   lastSeen: { type: Date, default: Date.now }
@@ -45,7 +49,13 @@ const dmSchema = new mongoose.Schema({
   pairKey: { type: String, index: true },
   fromId: String,
   toId: String,
+  type: { type: String, default: 'text' }, // 'text' | 'photo' | 'voice'
   text: String,
+  media: { type: String, default: '' },
+  duration: { type: Number, default: 0 },
+  replyTo: { type: mongoose.Schema.Types.Mixed, default: null },
+  reactions: { type: mongoose.Schema.Types.Mixed, default: {} },
+  unsent: { type: Boolean, default: false },
   delivered: { type: Boolean, default: false },
   seen: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
@@ -66,6 +76,46 @@ function isGuestOnline(guestId) {
   return !!(set && set.size > 0);
 }
 
+function emitToGuest(guestId, event, payload) {
+  const set = activeSocketsByGuest.get(guestId);
+  if (!set) return;
+  for (const sid of set) {
+    io.to(sid).emit(event, payload);
+  }
+}
+
+function getActiveNote(userDoc) {
+  if (!userDoc || !userDoc.note || !userDoc.noteUpdatedAt) return '';
+  if (Date.now() - new Date(userDoc.noteUpdatedAt).getTime() > NOTE_TTL_MS) return '';
+  return userDoc.note;
+}
+
+function formatDmDoc(doc) {
+  const unsent = Boolean(doc.unsent);
+  return {
+    id: String(doc._id),
+    fromId: doc.fromId,
+    toId: doc.toId,
+    type: doc.type || 'text',
+    text: unsent ? 'Message unsent' : (doc.text || ''),
+    media: unsent ? '' : (doc.media || ''),
+    duration: Number(doc.duration) || 0,
+    replyTo: unsent ? null : (doc.replyTo || null),
+    reactions: unsent ? {} : (doc.reactions || {}),
+    unsent,
+    seen: Boolean(doc.seen),
+    createdAt: doc.createdAt
+  };
+}
+
+function isBlockedEitherWay(userA, userB) {
+  if (!userA || !userB) return false;
+  return Boolean(
+    (userA.blocked || []).includes(userB.guestId) ||
+    (userB.blocked || []).includes(userA.guestId)
+  );
+}
+
 async function ensureGuestUser(guestId, nickname) {
   if (!dbReady || !guestId) return null;
   const cleanId = String(guestId).trim().slice(0, 64);
@@ -79,7 +129,18 @@ async function ensureGuestUser(guestId, nickname) {
   }
   return User.findOneAndUpdate(
     { guestId: cleanId },
-    { $set: update, $setOnInsert: { guestId: cleanId, friends: [], incomingRequests: [], outgoingRequests: [] } },
+    {
+      $set: update,
+      $setOnInsert: {
+        guestId: cleanId,
+        friends: [],
+        blocked: [],
+        incomingRequests: [],
+        outgoingRequests: [],
+        note: '',
+        noteUpdatedAt: null
+      }
+    },
     { upsert: true, new: true }
   );
 }
@@ -113,10 +174,11 @@ async function pushFriendsPayload(guestId) {
       return {
         guestId: fid,
         nickname: (fdoc && fdoc.nickname) || 'Friend',
+        note: getActiveNote(fdoc),
         online: isGuestOnline(fid),
         lastSeen: fdoc ? fdoc.lastSeen : null,
         unreadCount,
-        lastMessage: lastMsg ? lastMsg.text : '',
+        lastMessage: lastMsg ? (lastMsg.unsent ? 'Message unsent' : lastMsg.text) : '',
         lastMessageAt: lastMsg ? new Date(lastMsg.createdAt).getTime() : 0
       };
     })
@@ -132,7 +194,9 @@ async function pushFriendsPayload(guestId) {
   const payload = {
     friends: friendsList,
     incomingRequests: user.incomingRequests || [],
-    outgoingRequests: (user.outgoingRequests || []).map((r) => r.toId)
+    outgoingRequests: (user.outgoingRequests || []).map((r) => r.toId),
+    myNote: getActiveNote(user),
+    blocked: user.blocked || []
   };
 
   for (const sid of set) {
@@ -687,7 +751,7 @@ io.on('connection', (socket) => {
   scheduleAdminPush();
 
   // ------------------------------------------
-  // GUEST IDENTITY, FRIENDS & OFFLINE INBOX
+  // GUEST IDENTITY, FRIENDS, NOTE, BLOCK & DM
   // ------------------------------------------
   socket.on('guest_register', async ({ guestId, nickname } = {}) => {
     if (!guestId) return;
@@ -711,7 +775,7 @@ io.on('connection', (socket) => {
         .lean();
 
       if (undelivered.length > 0) {
-        socket.emit('offline_dm_batch', undelivered);
+        socket.emit('offline_dm_batch', undelivered.map(formatDmDoc));
         await DirectMessage.updateMany(
           { _id: { $in: undelivered.map((m) => m._id) } },
           { $set: { delivered: true } }
@@ -723,6 +787,25 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('guest_set_note', async ({ guestId, note } = {}) => {
+    if (!dbReady || !guestId) return;
+    const cleanId = String(guestId).trim().slice(0, 64);
+    const cleanNote = String(note || '').trim().slice(0, 40);
+
+    if (cleanNote && (linkRegex.test(cleanNote) || containsBlockedContent(cleanNote))) {
+      return socket.emit('friend_error', { message: 'Inappropriate words or links are not allowed in note.' });
+    }
+
+    await ensureGuestUser(cleanId);
+    await User.updateOne(
+      { guestId: cleanId },
+      { $set: { note: cleanNote, noteUpdatedAt: cleanNote ? new Date() : null } }
+    );
+
+    await pushFriendsPayload(cleanId);
+    await broadcastPresenceToFriends(cleanId);
+  });
+
   socket.on('friend_request_send', async ({ fromId, fromNick, toId } = {}) => {
     if (!dbReady || !fromId || !toId || fromId === toId) return;
     const cleanFrom = String(fromId).trim().slice(0, 64);
@@ -732,6 +815,9 @@ io.on('connection', (socket) => {
     const target = await ensureGuestUser(cleanTo);
     if (!sender || !target) {
       return socket.emit('friend_error', { message: 'Could not process request.' });
+    }
+    if (isBlockedEitherWay(sender, target)) {
+      return socket.emit('friend_error', { message: 'Cannot send request to this user.' });
     }
     if ((sender.friends || []).includes(cleanTo)) {
       return socket.emit('friend_error', { message: 'Already in your Friends list.' });
@@ -757,13 +843,13 @@ io.on('connection', (socket) => {
     const cleanGuest = String(guestId).trim().slice(0, 64);
     const cleanFrom = String(fromId).trim().slice(0, 64);
 
-    await ensureGuestUser(cleanGuest);
-    await ensureGuestUser(cleanFrom);
+    const me = await ensureGuestUser(cleanGuest);
+    const other = await ensureGuestUser(cleanFrom);
 
     await User.updateOne({ guestId: cleanGuest }, { $pull: { incomingRequests: { fromId: cleanFrom } } });
     await User.updateOne({ guestId: cleanFrom }, { $pull: { outgoingRequests: { toId: cleanGuest } } });
 
-    if (accept) {
+    if (accept && !isBlockedEitherWay(me, other)) {
       await User.updateOne({ guestId: cleanGuest }, { $addToSet: { friends: cleanFrom } });
       await User.updateOne({ guestId: cleanFrom }, { $addToSet: { friends: cleanGuest } });
     }
@@ -773,14 +859,54 @@ io.on('connection', (socket) => {
     await broadcastPresenceToFriends(cleanGuest);
   });
 
+  socket.on('block_user', async ({ guestId, targetId } = {}) => {
+    if (!dbReady || !guestId || !targetId || guestId === targetId) return;
+    const cleanMe = String(guestId).trim().slice(0, 64);
+    const cleanTarget = String(targetId).trim().slice(0, 64);
+
+    await ensureGuestUser(cleanMe);
+    await ensureGuestUser(cleanTarget);
+
+    await User.updateOne(
+      { guestId: cleanMe },
+      {
+        $addToSet: { blocked: cleanTarget },
+        $pull: {
+          friends: cleanTarget,
+          incomingRequests: { fromId: cleanTarget },
+          outgoingRequests: { toId: cleanTarget }
+        }
+      }
+    );
+    await User.updateOne(
+      { guestId: cleanTarget },
+      {
+        $pull: {
+          friends: cleanMe,
+          incomingRequests: { fromId: cleanMe },
+          outgoingRequests: { toId: cleanMe }
+        }
+      }
+    );
+
+    socket.emit('friend_notice', { message: 'User blocked.' });
+    await pushFriendsPayload(cleanMe);
+    await pushFriendsPayload(cleanTarget);
+  });
+
+  socket.on('unblock_user', async ({ guestId, targetId } = {}) => {
+    if (!dbReady || !guestId || !targetId) return;
+    const cleanMe = String(guestId).trim().slice(0, 64);
+    const cleanTarget = String(targetId).trim().slice(0, 64);
+
+    await User.updateOne({ guestId: cleanMe }, { $pull: { blocked: cleanTarget } });
+    socket.emit('friend_notice', { message: 'User unblocked.' });
+    await pushFriendsPayload(cleanMe);
+  });
+
   socket.on('dm_typing', ({ fromId, toId, isTyping } = {}) => {
     if (!fromId || !toId) return;
-    const targetSockets = activeSocketsByGuest.get(toId);
-    if (targetSockets) {
-      for (const sid of targetSockets) {
-        io.to(sid).emit('dm_partner_typing', { fromId, isTyping: Boolean(isTyping) });
-      }
-    }
+    emitToGuest(toId, 'dm_partner_typing', { fromId, isTyping: Boolean(isTyping) });
   });
 
   socket.on('dm_history', async ({ guestId, friendId } = {}) => {
@@ -793,16 +919,11 @@ io.on('connection', (socket) => {
       .sort({ createdAt: 1 })
       .limit(100)
       .lean();
-    socket.emit('dm_history_result', { friendId, messages: msgs });
+    socket.emit('dm_history_result', { friendId, messages: msgs.map(formatDmDoc) });
     await pushFriendsPayload(guestId);
 
     if (res.modifiedCount > 0) {
-      const friendSockets = activeSocketsByGuest.get(friendId);
-      if (friendSockets) {
-        for (const sid of friendSockets) {
-          io.to(sid).emit('dm_seen_update', { byId: guestId });
-        }
-      }
+      emitToGuest(friendId, 'dm_seen_update', { byId: guestId });
     }
   });
 
@@ -815,35 +936,62 @@ io.on('connection', (socket) => {
     await pushFriendsPayload(gid);
 
     if (res.modifiedCount > 0) {
-      const friendSockets = activeSocketsByGuest.get(friendId);
-      if (friendSockets) {
-        for (const sid of friendSockets) {
-          io.to(sid).emit('dm_seen_update', { byId: gid });
-        }
-      }
+      emitToGuest(friendId, 'dm_seen_update', { byId: gid });
     }
   });
 
-  socket.on('dm_send', async ({ fromId, toId, text } = {}) => {
-    if (!dbReady || !fromId || !toId || !text) return;
+  socket.on('dm_send', async ({ fromId, toId, type = 'text', text = '', media = '', duration = 0, replyTo = null } = {}) => {
+    if (!dbReady || !fromId || !toId) return;
     if (isIpBanned(clientIp)) {
       kickSocketById(socket.id, 'Your access is temporarily restricted.');
       return;
     }
 
-    const cleanText = String(text).trim().slice(0, 1000);
-    if (!cleanText) return;
+    const msgType = type === 'photo' || type === 'voice' ? type : 'text';
+    let finalText = '';
+    let finalMedia = '';
+    let finalDuration = 0;
 
-    if (linkRegex.test(cleanText)) {
-      return socket.emit('friend_error', { message: 'Links are blocked for safety.' });
-    }
-    if (containsBlockedContent(cleanText)) {
-      return socket.emit('friend_error', { message: '18+ or inappropriate words are not allowed.' });
+    if (msgType === 'text') {
+      const cleanText = String(text || '').trim().slice(0, 1000);
+      if (!cleanText) return;
+      if (linkRegex.test(cleanText)) {
+        return socket.emit('friend_error', { message: 'Links are blocked for safety.' });
+      }
+      if (containsBlockedContent(cleanText)) {
+        return socket.emit('friend_error', { message: '18+ or inappropriate words are not allowed.' });
+      }
+      finalText = cleanText;
+    } else if (msgType === 'photo') {
+      if (typeof media !== 'string' || !media.startsWith('data:image/') || media.length > 2.2e6) {
+        return socket.emit('friend_error', { message: 'Photo is too large or invalid.' });
+      }
+      finalText = '📷 Photo';
+      finalMedia = media;
+    } else if (msgType === 'voice') {
+      if (typeof media !== 'string' || !media.startsWith('data:audio/') || media.length > 1.5e6) {
+        return socket.emit('friend_error', { message: 'Voice message is too large or invalid.' });
+      }
+      finalText = '🎤 Voice message';
+      finalMedia = media;
+      finalDuration = Math.min(Math.max(Math.round(Number(duration) || 1), 1), 60);
     }
 
-    const user = await User.findOne({ guestId: fromId }).lean();
-    if (!user || !(user.friends || []).includes(toId)) {
+    const sender = await User.findOne({ guestId: fromId }).lean();
+    const target = await User.findOne({ guestId: toId }).lean();
+    if (!sender || !target || isBlockedEitherWay(sender, target)) {
+      return socket.emit('friend_error', { message: 'Cannot send message to this user.' });
+    }
+    if (!(sender.friends || []).includes(toId)) {
       return socket.emit('friend_error', { message: 'You can only DM accepted friends.' });
+    }
+
+    let cleanReply = null;
+    if (replyTo && typeof replyTo.text === 'string' && replyTo.text.trim()) {
+      cleanReply = {
+        fromId: String(replyTo.fromId || '').slice(0, 64),
+        text: replyTo.text.trim().slice(0, 100)
+      };
     }
 
     const online = isGuestOnline(toId);
@@ -851,24 +999,58 @@ io.on('connection', (socket) => {
       pairKey: makePairKey(fromId, toId),
       fromId,
       toId,
-      text: cleanText,
+      type: msgType,
+      text: finalText,
+      media: finalMedia,
+      duration: finalDuration,
+      replyTo: cleanReply,
+      reactions: {},
+      unsent: false,
       delivered: online,
       seen: false
     });
 
-    const senderSockets = activeSocketsByGuest.get(fromId);
-    if (senderSockets) {
-      for (const sid of senderSockets) io.to(sid).emit('dm_receive', doc);
-    }
-    if (online) {
-      const targetSockets = activeSocketsByGuest.get(toId);
-      if (targetSockets) {
-        for (const sid of targetSockets) io.to(sid).emit('dm_receive', doc);
-      }
-    }
+    const formatted = formatDmDoc(doc);
+    emitToGuest(fromId, 'dm_receive', formatted);
+    if (online) emitToGuest(toId, 'dm_receive', formatted);
 
     await pushFriendsPayload(fromId);
     await pushFriendsPayload(toId);
+  });
+
+  socket.on('dm_react', async ({ guestId, friendId, msgId, emoji } = {}) => {
+    if (!dbReady || !guestId || !friendId || !msgId) return;
+    if (!mongoose.Types.ObjectId.isValid(msgId)) return;
+
+    const msg = await DirectMessage.findById(msgId).lean();
+    if (!msg || msg.unsent || msg.pairKey !== makePairKey(guestId, friendId)) return;
+
+    const reactions = Object.assign({}, msg.reactions || {});
+    const cleanEmoji = String(emoji || '').trim().slice(0, 8);
+    if (!cleanEmoji || reactions[guestId] === cleanEmoji) delete reactions[guestId];
+    else reactions[guestId] = cleanEmoji;
+
+    await DirectMessage.updateOne({ _id: msg._id }, { $set: { reactions } });
+    emitToGuest(guestId, 'dm_react_update', { msgId: String(msg._id), reactions });
+    emitToGuest(friendId, 'dm_react_update', { msgId: String(msg._id), reactions });
+  });
+
+  socket.on('dm_unsend', async ({ guestId, friendId, msgId } = {}) => {
+    if (!dbReady || !guestId || !friendId || !msgId) return;
+    if (!mongoose.Types.ObjectId.isValid(msgId)) return;
+
+    const msg = await DirectMessage.findById(msgId).lean();
+    if (!msg || msg.fromId !== guestId || msg.pairKey !== makePairKey(guestId, friendId)) return;
+
+    await DirectMessage.updateOne(
+      { _id: msg._id },
+      { $set: { unsent: true, text: 'Message unsent', media: '', reactions: {}, replyTo: null } }
+    );
+
+    emitToGuest(guestId, 'dm_unsend_update', { msgId: String(msg._id) });
+    emitToGuest(friendId, 'dm_unsend_update', { msgId: String(msg._id) });
+    await pushFriendsPayload(guestId);
+    await pushFriendsPayload(friendId);
   });
 
   socket.on('unfriend', async ({ guestId, friendId } = {}) => {
@@ -878,8 +1060,7 @@ io.on('connection', (socket) => {
     await pushFriendsPayload(guestId);
     await pushFriendsPayload(friendId);
   });
-
-  // ------------------------------------------
+// ------------------------------------------
   // 1-ON-1 RANDOM MATCHING
   // ------------------------------------------
   socket.on('find_stranger', (data = {}) => {
