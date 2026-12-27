@@ -12,6 +12,7 @@ const voiceBtn = $('voiceBtn'), voiceRequestBanner = $('voiceRequestBanner');
 const photoBtn = $('photoBtn'), photoInput = $('photoInput'), photoRequestBanner = $('photoRequestBanner');
 const tttRequestBanner = $('tttRequestBanner'), funMenuBtn = $('funMenuBtn'), funDropdown = $('funDropdown');
 const replyBar = $('replyBar'), replyBarWho = $('replyBarWho'), replyBarText = $('replyBarText');
+const editBar = $('editBar'), editBarText = $('editBarText');
 const msgInput = $('msgInput'), sendBtn = $('sendBtn'), reportBtn = $('reportBtn'), saveChatMenuBtn = $('saveChatMenuBtn'), addFriendMenuBtn = $('addFriendMenuBtn');
 const moreMenuBtn = $('moreMenuBtn'), moreDropdown = $('moreDropdown');
 const groupMessagesEl = $('groupMessages'), groupTitleText = $('groupTitleText'), groupMemberCount = $('groupMemberCount');
@@ -30,15 +31,22 @@ const tttGrid = $('tttGrid'), tttStatus = $('tttStatus'), tttRematchBtn = $('ttt
 const dmReplyBar = $('dmReplyBar'), dmReplyWho = $('dmReplyWho'), dmReplyText = $('dmReplyText');
 const dmPhotoInput = $('dmPhotoInput'), dmPhotoBtn = $('dmPhotoBtn'), dmVoiceBtn = $('dmVoiceBtn');
 
+// Post-chat modal elements
+const postChatModal = $('postChatModal'), postChatTitle = $('postChatTitle'), postChatSub = $('postChatSub');
+const rateGoodBtn = $('rateGoodBtn'), rateBadBtn = $('rateBadBtn');
+const talkAgainIncomingBox = $('talkAgainIncomingBox'), acceptTalkAgainBtn = $('acceptTalkAgainBtn'), declineTalkAgainBtn = $('declineTalkAgainBtn');
+const postNewChatBtn = $('postNewChatBtn'), postTalkAgainBtn = $('postTalkAgainBtn'), postSaveChatBtn = $('postSaveChatBtn'), postHomeBtn = $('postHomeBtn');
+
 const POPULAR_EMOJIS = ['😀','😂','🥰','😍','😎','🤔','😮','😢','😭','😡','👍','👏','❤️','🔥','✨','🎉','🙏','💯','🤝','👀','💀','🫶','🎵','☕'];
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '👍'];
 const CUTE_AVATARS = ['🦊','🐼','🐱','🐶','🐰','🐨','🐯','🐸','🐧','🦄','🦉','🐙','🤖','👻','🌸'];
-const AVATAR_GRADIENTS = ['linear-gradient(135deg,#6366f1,#8b5cf6)','linear-gradient(135deg,#0ea5e9,#2563eb)','linear-gradient(135deg,#ec4899,#f43f5e)','linear-gradient(135deg,#10b981,#059669)','linear-gradient(135deg,#f59e0b,#ea580c)'];
+const AVATAR_GRADIENTS = ['linear-gradient(135deg,#0ea5e9,#10b981)','linear-gradient(135deg,#0ea5e9,#2563eb)','linear-gradient(135deg,#ec4899,#f43f5e)','linear-gradient(135deg,#6366f1,#8b5cf6)','linear-gradient(135deg,#f59e0b,#ea580c)'];
 
-let tags = [], selectedMood = '', chatState = 'idle', confirmStop = false, typingTimeout = null, autoConnectTimer = null;
+let tags = [], selectedMood = '', selectedRegion = localStorage.getItem('gg_region') || 'worldwide';
+let chatState = 'idle', confirmStop = false, typingTimeout = null, autoConnectTimer = null;
 let hasUnread = false, unreadCount = 0, titleFlashTimer = null, chatTranscript = [];
 let myMsgSeq = 0, strangerMsgSeq = 0, lastPartnerAway = false, pendingActionAfterAge = null, customTodMode = 'truth';
-let activeReply = null, activeGroupReply = null, activeDmReply = null, currentGroupKey = null, currentGroupName = '';
+let activeReply = null, editingMsg = null, activeGroupReply = null, activeDmReply = null, currentGroupKey = null, currentGroupName = '';
 let customGroupsList = [];
 let voiceAllowed = false, voiceRequestPending = false, isRecording = false, cancelRecordingFlag = false;
 let mediaRecorder = null, mediaStream = null, audioChunks = [], recordStartTime = 0, recordTimerInterval = null;
@@ -58,13 +66,185 @@ let activeFriendId = null, msgSearchQuery = '', dmTypingTimeout = null;
 let confessionsList = [], selectedConfTag = 'Story';
 const openCommentIds = new Set();
 
-let lang = localStorage.getItem('gg_lang') || 'en', themeMode = localStorage.getItem('gg_theme') || 'light', bubbleColor = localStorage.getItem('gg_bubble') || 'blue';
+let lang = localStorage.getItem('gg_lang') || 'en', themeMode = localStorage.getItem('gg_theme') || 'light', bubbleColor = localStorage.getItem('gg_bubble') || 'teal';
 let soundsEnabled = localStorage.getItem('gg_sounds') !== '0', autoConnect = localStorage.getItem('gg_autoconnect') === '1';
 soundsToggle.checked = soundsEnabled; autoConnectToggle.checked = autoConnect; groupNickInput.value = localStorage.getItem('gg_nick') || '';
 
+// ==========================================
+// MOBILE FIXED INPUT & AUTO-SCROLL FIX
+// ==========================================
+function scrollToBottom(el, force = false) {
+  if (!el) return;
+  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+  if (force || nearBottom) {
+    requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+  }
+}
+
+function syncViewportHeight() {
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--vvh', `${vh}px`);
+  if (chatView.style.display === 'flex') scrollToBottom(messagesEl, true);
+  if (groupView.style.display === 'flex') scrollToBottom(groupMessagesEl, true);
+  if (dmThreadView.classList.contains('open')) scrollToBottom($('dmMessages'), true);
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncViewportHeight);
+  window.visualViewport.addEventListener('scroll', syncViewportHeight);
+}
+window.addEventListener('resize', syncViewportHeight);
+syncViewportHeight();
+
+[msgInput, groupMsgInput, $('dmInput')].forEach((inp) => {
+  if (!inp) return;
+  inp.addEventListener('focus', () => setTimeout(syncViewportHeight, 120));
+});
+
+// ==========================================
+// I18N (EN & BN)
+// ==========================================
 const i18n = {
-  en: { online: 'online', inRoom: 'in room', leave: 'Leave', badge: '100% Anonymous & Free', title: 'Talk to a Stranger', subtitle: 'Instant anonymous 1-on-1 chat with voice, photo, games, confession wall & group rooms.', trust1: '🔒 No Sign-up', trust2: '⚡ Instant Match', trust3: '🛡️ Safe Filter', moodLabel: 'Your Mood (optional)', moodBored: 'Bored', moodLateNight: 'Late Night', moodAdvice: 'Need Advice', moodFunny: 'Funny', tagsLabel: 'Your Interests (optional, press Enter)', startBtn: 'Start Chatting', privateRoomBtn: 'Private', groupRoomsBtn: 'Groups', confessionBtn: 'Wall', privateRoomDesc: 'Create a secret code or direct link to share with your friend.', createCodeBtn: 'Create Secret Code', copyCode: 'Copy Code', copyLink: 'Copy Direct Link', waitingFriend: 'Waiting for your friend to join...', orDivider: '— OR —', joinBtn: 'Join', createBtn: 'Create', groupModalDesc: 'Pick a nickname, join a room, or create your own!', grpAdda: 'Late Night Adda', grpCricket: 'Cricket Fan Club', grpAnime: 'Anime & Manga', grpStudy: 'Study & Career', rules: 'Be respectful. You must be 18+ to use this chat.', privacyLink: 'Terms & Privacy Policy', report: 'Report Stranger', saveChat: 'Save Chat (.txt)', chatSaved: 'Chat saved!', addFriend: 'Add Friend', alreadyFriends: '✅ Friends', messagesTitle: 'Messages', newRequests: 'New message requests', unfriend: 'Unfriend', blockedTitle: 'Blocked Users', noBlocked: 'No blocked users.', unblock: 'Unblock', blockConfirm: 'Block this user? They will be removed from friends and cannot message you.', notePrompt: 'Share a 24h note (leave empty to clear):', noteUpdated: 'Note updated!', unsentText: 'Message unsent', nickPrompt: 'Set your nickname:', nickUpdated: 'Nickname updated!', friendRenamed: 'Friend name updated!', renamePrompt: 'Enter custom name for this friend:', activeNow: 'Active now', offline: 'Offline', noFriends: 'No messages yet. Add a friend from chat!', newMessageTab: 'New message', you: 'You', stranger: 'Stranger', share: 'Share GolpoGhor', shareDesc: 'Invite friends to chat', backHome: 'Edit Interests', settings: 'Settings', light: 'Light', dark: 'Dark', auto: 'Auto', chatSection: 'CHAT', moreSection: 'MORE', bubbleColor: 'Bubble Color', bubbleColorDesc: 'Choose your chat color', matchInterests: 'Match by interests', matchInterestsDesc: 'Tap to add or change tags', autoConnect: 'Auto-connect', autoConnectDesc: 'Find next stranger when chat ends', sounds: 'Sounds', soundsDesc: 'Beep alerts on match & message', language: 'Language', helpSafety: 'Help & safety', seen: 'Seen', sent: 'Sent', dmTyping: 'Typing', away: 'Stranger is away.', back: 'Stranger is back.', icebreakers: ['👋 Hey! How is it going?', '📍 Where are you from?', '🎵 Suggest a good song!', '🤔 Ask me anything'], searching: 'Looking for someone...', searchingSub: 'Finding a live match for you', connectedStatus: 'Chatting with a stranger', privateStatus: 'Private Room Connected', connected: 'You are now chatting with a stranger. Say hi!', privateConnected: '🔐 Connected to your Private Room!', commonPrefix: 'Common interests: ', moodPrefix: 'Matched mood: ', disconnected: 'Stranger has disconnected.', youDisconnected: 'You have disconnected.', typing: 'Stranger is typing', stop: 'Stop', really: 'Really?', newChat: 'Next', placeholder: 'Type a message...', ageTitle: 'Before You Start (18+)', ageDesc: 'To keep GolpoGhor safe and enjoyable, please confirm:', rule1: 'You are at least 18 years old.', rule2: 'No harassment, hate speech, or spam links.', rule3: 'Never share personal info.', cancel: 'Cancel', agreeBtn: "I'm 18+ & Agree", privacyTitle: 'Terms & Privacy', privacyBody1: 'GolpoGhor does not require registration and stores friends, confessions & inbox messages only when you use those features.', privacyBody2: 'IP addresses are temporarily held in memory only for anti-spam and abuse reporting enforcement.', close: 'Close', copied: 'Copied to clipboard!', voiceReqPrompt: 'Stranger wants to send voice messages.', accept: 'Accept', decline: 'Decline', voiceReqSent: '🎤 Voice request sent. Waiting for stranger...', voiceReqAlready: 'Voice request already sent...', voiceEnabledMsg: '🎤 Voice messaging enabled! Tap 🎤 to record.', voiceDeclinedMsg: 'Stranger declined voice messaging.', micDenied: 'Microphone permission denied!', voiceLabel: 'Voice message', photoReqPrompt: 'Stranger wants to share photos.', photoReqSent: '📷 Photo request sent. Waiting for stranger...', photoReqAlready: 'Photo request already sent...', photoEnabledMsg: '📷 Photo sharing enabled! Tap 📷 to send.', photoDeclinedMsg: 'Stranger declined photo sharing.', sendPhotoTitle: 'Send Photo', viewOnceTitle: 'View Once', viewOnceDesc: 'Disappears right after opening', sendBtnText: 'Send', viewOnceTap: 'Photo · Tap to view once', viewOnceSent: 'Photo (View Once)', viewOnceOpened: 'Opened', viewOnceViewerNote: 'View Once — disappears when closed', photoError: 'Could not read that image.', tapToReveal: '👁️ Tap to reveal photo', todTruth: 'Truth', todDare: 'Dare', todRandom: 'Random T/D', todCustom: 'Custom T/D', customTodTitle: 'Custom Truth or Dare', customTodPlaceholder: 'Write your own question or dare...', customByYou: '✍️ Written by You', customByStranger: '✍️ Written by Stranger', playTtt: 'Tic-Tac-Toe', tttInvitePrompt: 'Stranger invited you to play Tic-Tac-Toe!', tttInviteSent: '🎮 Tic-Tac-Toe invite sent!', tttDeclined: 'Stranger declined Tic-Tac-Toe.', rematch: 'Rematch', yourTurn: 'Your turn', strangerTurn: "Stranger's turn", youWon: '🎉 You Won!', strangerWon: '😢 Stranger Won!', drawGame: '🤝 It is a Draw!', replyingTo: 'Replying to ', joinedGroup: 'joined the room', leftGroup: 'left the room', recoveryTitle: 'Secret Recovery Code', recoveryDesc: 'Backup or restore friends', recoveryInfo: 'Save this secret code! If you switch phones or clear browser data, enter it below to get all your friends & messages back.', restoreDivider: '— RESTORE FROM CODE —', restoreBtn: 'Restore', chooseAvatar: 'Choose Your Avatar', useInitials: 'Use Initials', confessionTitle: 'Golpo Wall', postBtn: 'Post', noConfessions: 'No confessions yet. Be the first to post!', commentsBtn: 'Comments', writeComment: 'Write an anonymous comment...', installAppTitle: 'Install GolpoGhor App', installAppSub: 'Faster access & better notifications', installBtn: 'Install' },
-  bn: { online: 'অনলাইন', inRoom: 'জন আছে', leave: 'বের হও', badge: '১০০% অ্যানোনিমাস ও ফ্রি', title: 'অপরিচিত কারো সাথে গল্প করুন', subtitle: 'ভয়েস, ছবি, গেমস, গল্প ওয়াল ও গ্রুপ আড্ডা—সবই একসাথে, কোনো লগইন ছাড়াই!', trust1: '🔒 লগইন লাগে না', trust2: '⚡ ফাস্ট ম্যাচিং', trust3: '🛡️ সেফটি ফিল্টার', moodLabel: 'তোমার মুড (ঐচ্ছিক)', moodBored: 'বোরিং', moodLateNight: 'রাতের আড্ডা', moodAdvice: 'পরামর্শ চাই', moodFunny: 'ফানি', tagsLabel: 'আপনার ইন্টারেস্ট (ঐচ্ছিক, Enter চাপুন)', startBtn: 'চ্যাট শুরু করুন', privateRoomBtn: 'প্রাইভেট', groupRoomsBtn: 'গ্রুপস', confessionBtn: 'ওয়াল', privateRoomDesc: 'সিক্রেট কোড বা ডিরেক্ট লিংক বানিয়ে বন্ধুকে পাঠাও।', createCodeBtn: 'সিক্রেট কোড বানাও', copyCode: 'কোড কপি', copyLink: 'লিংক কপি', waitingFriend: 'তোমার বন্ধুর জয়েন করার অপেক্ষা চলছে...', orDivider: '— অথবা —', joinBtn: 'জয়েন', createBtn: 'বানাও', groupModalDesc: 'নিকনেম দাও, রুমে ঢোকো বা নিজের রুম বানাও!', grpAdda: 'রাতের আড্ডা', grpCricket: 'ক্রিকেট আড্ডা', grpAnime: 'অ্যানিমে জোন', grpStudy: 'পড়াশোনা ও ক্যারিয়ার', rules: 'ভদ্রতা বজায় রাখুন। চ্যাটটি ১৮+ ইউজারদের জন্য।', privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি', report: 'রিপোর্ট করুন', saveChat: 'চ্যাট সেভ (.txt)', chatSaved: 'চ্যাট সেভ হয়েছে!', addFriend: 'অ্যাড ফ্রেন্ড', alreadyFriends: '✅ ফ্রেন্ডস', messagesTitle: 'মেসেজ', newRequests: 'নতুন মেসেজ রিকোয়েস্ট', unfriend: 'আনফ্রেন্ড', blockedTitle: 'ব্লক লিস্ট', noBlocked: 'কাউকে ব্লক করা হয়নি।', unblock: 'আনব্লক', blockConfirm: 'এই ইউজারকে ব্লক করবে? সে ফ্রেন্ড লিস্ট থেকে সরে যাবে এবং মেসেজ দিতে পারবে না।', notePrompt: '২৪ ঘণ্টার নোট লেখো (মুছতে খালি রাখো):', noteUpdated: 'নোট আপডেট হয়েছে!', unsentText: 'মেসেজ আনসেন্ড করা হয়েছে', nickPrompt: 'তোমার নিকনেম লেখো:', nickUpdated: 'নিকনেম আপডেট হয়েছে!', friendRenamed: 'ফ্রেন্ডের নাম বদলেছে!', renamePrompt: 'ফ্রেন্ডের নতুন নাম দাও:', activeNow: 'অ্যাক্টিভ আছে', offline: 'অফলাইন', noFriends: 'এখনো কোনো ফ্রেন্ড নেই। চ্যাট থেকে অ্যাড করো!', newMessageTab: 'নতুন মেসেজ', you: 'আপনি', stranger: 'স্ট্রেঞ্জার', share: 'লিংক শেয়ার করুন', shareDesc: 'বন্ধুদের সাথে শেয়ার করুন', backHome: 'ইন্টারেস্ট বদলান', settings: 'সেটিংস', light: 'লাইট', dark: 'ডার্ক', auto: 'অটো', chatSection: 'চ্যাট', moreSection: 'আরও', bubbleColor: 'বাবল কালার', bubbleColorDesc: 'চ্যাট বাবলের রঙ বেছে নাও', matchInterests: 'ইন্টারেস্ট ম্যাচিং', matchInterestsDesc: 'ট্যাগ যোগ বা পরিবর্তন করুন', autoConnect: 'অটো-কানেক্ট', autoConnectDesc: 'চ্যাট শেষ হলে অটো নতুন স্ট্রেঞ্জার খুঁজবে', sounds: 'সাউন্ড', soundsDesc: 'মেসেজ এলে হালকা সাউন্ড হবে', language: 'ভাষা', helpSafety: 'হেল্প ও সেফটি', seen: 'দেখেছে', sent: 'পাঠানো হয়েছে', dmTyping: 'টাইপ করছে', away: 'স্ট্রেঞ্জার এখন বাইরে আছেন।', back: 'স্ট্রেঞ্জার ফিরে এসেছেন।', icebreakers: ['👋 হাই! কেমন আছো?', '📍 কোন জেলা থেকে?', '🎵 একটা ভালো গান সাজেস্ট করো', '🤔 যেকোনো প্রশ্ন করো'], searching: 'স্ট্রেঞ্জার খোঁজা হচ্ছে...', searchingSub: 'আপনার জন্য একজন ম্যাচ খোঁজা হচ্ছে', connectedStatus: 'স্ট্রেঞ্জারের সাথে চ্যাট চলছে', privateStatus: 'প্রাইভেট রুম কানেক্টেড', connected: 'একজন স্ট্রেঞ্জারের সাথে কানেক্ট হয়েছেন। হাই বলুন!', privateConnected: '🔐 প্রাইভেট রুমে কানেক্ট হয়েছেন!', commonPrefix: 'কমন ইন্টারেস্ট: ', moodPrefix: 'ম্যাচড মুড: ', disconnected: 'স্ট্রেঞ্জার ডিসকানেক্ট করে দিয়েছেন।', youDisconnected: 'আপনি চ্যাট শেষ করেছেন।', typing: 'স্ট্রেঞ্জার টাইপ করছেন', stop: 'থামুন', really: 'নিশ্চিত?', newChat: 'নেক্সট', placeholder: 'মেসেজ লিখুন...', ageTitle: 'শুরু করার আগে (১৮+)', ageDesc: 'নিরাপদ পরিবেশ রাখতে নিচের নিয়মগুলো নিশ্চিত করুন:', rule1: 'আপনার বয়স কমপক্ষে ১৮ বছর।', rule2: 'কোনো গালাগালি, হয়রানি বা স্প্যাম লিংক নয়।', rule3: 'নিজের ব্যক্তিগত তথ্য শেয়ার করবেন না।', cancel: 'বাতিল', agreeBtn: 'আমি ১৮+ ও সম্মত', privacyTitle: 'নিয়মাবলী ও প্রাইভেসি', privacyBody1: 'গল্পঘরে অ্যাকাউন্ট লাগে না; ফ্রেন্ডস বা ওয়াল ব্যবহার করলে ডেটা সেভ হয়।', privacyBody2: 'শুধুমাত্র স্প্যাম ও রিপোর্ট নিয়ন্ত্রণের জন্য সাময়িকভাবে মেমোরিতে IP ট্র্যাক করা হয়।', close: 'বন্ধ করুন', copied: 'কপি হয়েছে!', voiceReqPrompt: 'স্ট্রেঞ্জার ভয়েস মেসেজ পাঠাতে চান।', accept: 'এক্সেপ্ট', decline: 'বাতিল', voiceReqSent: '🎤 ভয়েস রিকোয়েস্ট গেছে। এক্সেপ্টের অপেক্ষা করুন...', voiceReqAlready: 'রিকোয়েস্ট আগেই পাঠানো হয়েছে...', voiceEnabledMsg: '🎤 ভয়েস মেসেজ চালু! এখন 🎤 চেপে রেকর্ড করুন।', voiceDeclinedMsg: 'স্ট্রেঞ্জার ভয়েস রিকোয়েস্ট বাতিল করেছেন।', micDenied: 'মাইক্রোফোন পারমিশন দেওয়া হয়নি!', voiceLabel: 'ভয়েস মেসেজ', photoReqPrompt: 'স্ট্রেঞ্জার ছবি পাঠাতে চান।', photoReqSent: '📷 ছবির রিকোয়েস্ট গেছে। এক্সেপ্টের অপেক্ষা করুন...', photoReqAlready: 'ছবির রিকোয়েস্ট আগেই পাঠানো হয়েছে...', photoEnabledMsg: '📷 ছবি শেয়ারিং চালু! এখন 📷 চেপে ছবি পাঠান।', photoDeclinedMsg: 'স্ট্রেঞ্জার ছবির রিকোয়েস্ট বাতিল করেছেন।', sendPhotoTitle: 'ছবি পাঠান', viewOnceTitle: 'View Once (একবার দেখা যাবে)', viewOnceDesc: 'একবার দেখার পরই ছবিটা মুছে যাবে', sendBtnText: 'পাঠান', viewOnceTap: 'ছবি · দেখতে ট্যাপ করুন', viewOnceSent: 'ছবি (View Once)', viewOnceOpened: 'দেখা হয়ে গেছে', viewOnceViewerNote: 'View Once — বন্ধ করলেই ছবিটা মুছে যাবে', photoError: 'ছবিটা লোড করা যায়নি।', tapToReveal: '👁️ ছবি দেখতে ট্যাপ করো', todTruth: 'ট্রুথ (Truth)', todDare: 'ডেয়ার (Dare)', todRandom: 'র‍্যান্ডম T/D', todCustom: 'নিজে লেখো (Custom)', customTodTitle: 'নিজের মতো Truth বা Dare', customTodPlaceholder: 'তোমার নিজের প্রশ্ন বা চ্যালেঞ্জ লেখো...', customByYou: '✍️ তুমি লিখেছো', customByStranger: '✍️ স্ট্রেঞ্জার লিখেছে', playTtt: 'কাটাকুটি গেম', tttInvitePrompt: 'স্ট্রেঞ্জার তোমার সাথে কাটাকুটি খেলতে চায়!', tttInviteSent: '🎮 কাটাকুটি খেলার ইনভাইট পাঠানো হয়েছে!', tttDeclined: 'স্ট্রেঞ্জার গেম ইনভাইট বাতিল করেছেন।', rematch: 'আবার খেলো', yourTurn: 'তোমার চাল', strangerTurn: 'স্ট্রেঞ্জারের চাল', youWon: '🎉 তুমি জিতেছো!', strangerWon: '😢 স্ট্রেঞ্জার জিতেছে!', drawGame: '🤝 ম্যাচ ড্র!', replyingTo: 'রিপ্লাই: ', joinedGroup: 'রুমে জয়েন করেছে', leftGroup: 'রুম থেকে বের হয়েছে', recoveryTitle: 'সিক্রেট রিকভারি কোড', recoveryDesc: 'ফ্রেন্ডলিস্ট ব্যাকআপ বা রিস্টোর', recoveryInfo: 'এই কোডটা সেভ রাখো! ফোন বদলালে বা ব্রাউজার ক্লিয়ার করলে এখানে কোড বসিয়ে সব ফ্রেন্ড ও মেসেজ ফেরত পাবে।', restoreDivider: '— কোড দিয়ে রিস্টোর —', restoreBtn: 'রিস্টোর', chooseAvatar: 'অ্যাভাটার বেছে নাও', useInitials: 'নামের অক্ষর', confessionTitle: 'গল্প ওয়াল', postBtn: 'পোস্ট', noConfessions: 'এখনো কোনো পোস্ট নেই। তুমিই প্রথম লেখো!', commentsBtn: 'কমেন্ট', writeComment: 'অ্যানোনিমাস কমেন্ট লেখো...', installAppTitle: 'GolpoGhor অ্যাপ ইনস্টল করো', installAppSub: 'দ্রুত অ্যাক্সেস ও ভালো নোটিফিকেশন', installBtn: 'ইনস্টল' }
+  en: {
+    online: 'online', inRoom: 'in room', leave: 'Leave', badge: 'No Login · 100% Anonymous',
+    title: 'Talk to a Stranger', subtitle: 'Instant one-on-one anonymous chat. No accounts, no sign-up—just tap and start talking.',
+    trust1: '🔒 No Sign-up', trust2: '⚡ Instant Match', trust3: '🛡️ Safe Filter',
+    regionLabel: 'Location Preference', regionWorldwide: 'Worldwide', regionBd: 'Only Bangladesh',
+    moodLabel: 'Your Mood (optional)', moodBored: 'Bored', moodLateNight: 'Late Night', moodAdvice: 'Need Advice', moodFunny: 'Funny',
+    tagsLabel: 'Your Interests (optional, press Enter)', startBtn: 'Start Chatting',
+    privateRoomBtn: 'Private', groupRoomsBtn: 'Groups', confessionBtn: 'Wall',
+    ephemeralNote: '🛡️ Chats are deleted the moment you both leave. No accounts, no history.',
+    privateRoomDesc: 'Create a secret code or direct link to share with your friend.', createCodeBtn: 'Create Secret Code',
+    copyCode: 'Copy Code', copyLink: 'Copy Direct Link', waitingFriend: 'Waiting for your friend to join...',
+    orDivider: '— OR —', joinBtn: 'Join', createBtn: 'Create',
+    groupModalDesc: 'Pick a nickname, join a room, or create your own!', grpAdda: 'Late Night Adda', grpCricket: 'Cricket Fan Club', grpAnime: 'Anime & Manga', grpStudy: 'Study & Career',
+    rules: 'Be respectful. You must be 18+ to use this chat.', privacyLink: 'Terms & Privacy Policy',
+    report: 'Report Stranger', saveChat: 'Save Chat (.txt)', saveChatDesc: 'Download current chat transcript', saveChatShort: 'Save Chat', chatSaved: 'Chat saved!', noChatToSave: 'No messages to save yet.',
+    addFriend: 'Add Friend', alreadyFriends: '✅ Friends', messagesTitle: 'Messages', newRequests: 'New message requests',
+    unfriend: 'Unfriend', blockedTitle: 'Blocked Users', noBlocked: 'No blocked users.', unblock: 'Unblock',
+    blockConfirm: 'Block this user? They will be removed from friends and cannot message you.',
+    notePrompt: 'Share a 24h note (leave empty to clear):', noteUpdated: 'Note updated!', unsentText: 'Message unsent',
+    nickPrompt: 'Set your nickname:', nickUpdated: 'Nickname updated!', friendRenamed: 'Friend name updated!', renamePrompt: 'Enter custom name for this friend:',
+    activeNow: 'Active now', offline: 'Offline', noFriends: 'No messages yet. Add a friend from chat!', newMessageTab: 'New message',
+    you: 'You', stranger: 'Stranger', share: 'Share GolpoGhor', shareDesc: 'Invite friends to chat', backHome: 'Edit Interests',
+    settings: 'Settings', light: 'Light', dark: 'Dark', auto: 'Phone', chatSection: 'CHAT PREFERENCES', moreSection: 'MORE',
+    bubbleColor: 'Bubble Color', bubbleColorDesc: 'Choose your chat color', matchInterests: 'Match by interests', matchInterestsDesc: 'Tap to add or change tags',
+    autoConnect: 'Auto-connect', autoConnectDesc: 'Find next stranger when chat ends', sounds: 'Sounds', soundsDesc: 'Beep alerts on match & message',
+    language: 'Language', helpSafety: 'Help & safety', seen: 'Seen', sent: 'Sent', dmTyping: 'Typing',
+    away: 'Stranger is away.', back: 'Stranger is back.',
+    icebreakers: ['👋 Hey! How is it going?', '📍 Where are you from?', '🎵 Suggest a good song!', '🤔 Ask me anything'],
+    searching: 'Looking for someone...', searchingSub: 'Finding a live match for you',
+    connectedStatus: 'Connected to a stranger', privateStatus: 'Private Room Connected',
+    connected: 'Connected to a stranger. Say hi!', privateConnected: '🔐 Connected to your Private Room!',
+    commonPrefix: 'Common interests: ', moodPrefix: 'Matched mood: ',
+    disconnected: 'Stranger has disconnected.', youDisconnected: 'You have disconnected.', typing: 'Stranger is typing',
+    stop: 'Stop', really: 'Really?', newChat: 'Next', placeholder: 'Type a message...',
+    editingMsg: '✏️ Editing message', editedLabel: '(edited)',
+    chatEndedTitle: 'Chat Ended', chatEndedSub: 'How was your conversation with this stranger?',
+    rateGood: 'Good Chat', rateBad: 'Not Great', ratingThanks: 'Thanks for your feedback!',
+    talkAgainIncomingText: '✨ Stranger wants to talk again!', newChatBtn: 'New Chat', talkAgainBtn: 'Talk Again',
+    talkAgainWaiting: 'Waiting...', talkAgainUnavailable: 'Stranger already left.', talkAgainDeclined: 'Stranger declined to talk again.',
+    homeBtn: 'Home',
+    ageTitle: 'Before You Start (18+)', ageDesc: 'To keep GolpoGhor safe and enjoyable, please confirm:',
+    rule1: 'You are at least 18 years old.', rule2: 'No harassment, hate speech, or spam links.', rule3: 'Never share personal info.', rule4: 'Chats are deleted the moment you both leave.',
+    cancel: 'Cancel', agreeBtn: "I'm 18+ & Agree", privacyTitle: 'Terms & Privacy',
+    privacyBody1: 'GolpoGhor does not require registration. Random 1-on-1 chats are deleted the moment you both leave.',
+    privacyBody2: 'IP addresses are temporarily held in memory only for anti-spam and abuse reporting enforcement.',
+    close: 'Close', copied: 'Copied to clipboard!',
+    voiceReqPrompt: 'Stranger wants to send voice messages.', accept: 'Accept', decline: 'Decline',
+    voiceReqSent: '🎤 Voice request sent. Waiting for stranger...', voiceReqAlready: 'Voice request already sent...',
+    voiceEnabledMsg: '🎤 Voice messaging enabled! Tap 🎤 to record.', voiceDeclinedMsg: 'Stranger declined voice messaging.',
+    micDenied: 'Microphone permission denied!', voiceLabel: 'Voice message',
+    photoReqPrompt: 'Stranger wants to share photos.', photoReqSent: '📷 Photo request sent. Waiting for stranger...',
+    photoReqAlready: 'Photo request already sent...', photoEnabledMsg: '📷 Photo sharing enabled! Tap 📷 to send.',
+    photoDeclinedMsg: 'Stranger declined photo sharing.', sendPhotoTitle: 'Send Photo', viewOnceTitle: 'View Once',
+    viewOnceDesc: 'Disappears right after opening', sendBtnText: 'Send', viewOnceTap: 'Photo · Tap to view once',
+    viewOnceSent: 'Photo (View Once)', viewOnceOpened: 'Opened', viewOnceViewerNote: 'View Once — disappears when closed',
+    photoError: 'Could not read that image.', tapToReveal: '👁️ Tap to reveal photo',
+    todTruth: 'Truth', todDare: 'Dare', todRandom: 'Random T/D', todCustom: 'Custom T/D',
+    customTodTitle: 'Custom Truth or Dare', customTodPlaceholder: 'Write your own question or dare...',
+    customByYou: '✍️ Written by You', customByStranger: '✍️ Written by Stranger',
+    playTtt: 'Tic-Tac-Toe', tttInvitePrompt: 'Stranger invited you to play Tic-Tac-Toe!', tttInviteSent: '🎮 Tic-Tac-Toe invite sent!',
+    tttDeclined: 'Stranger declined Tic-Tac-Toe.', rematch: 'Rematch', yourTurn: 'Your turn', strangerTurn: "Stranger's turn",
+    youWon: '🎉 You Won!', strangerWon: '😢 Stranger Won!', drawGame: '🤝 It is a Draw!', replyingTo: 'Replying to ',
+    joinedGroup: 'joined the room', leftGroup: 'left the room',
+    recoveryTitle: 'Secret Recovery Code', recoveryDesc: 'Backup or restore friends',
+    recoveryInfo: 'Save this secret code! If you switch phones or clear browser data, enter it below to get all your friends & messages back.',
+    restoreDivider: '— RESTORE FROM CODE —', restoreBtn: 'Restore', chooseAvatar: 'Choose Your Avatar', useInitials: 'Use Initials',
+    confessionTitle: 'Golpo Wall', postBtn: 'Post', noConfessions: 'No confessions yet. Be the first to post!',
+    commentsBtn: 'Comments', writeComment: 'Write an anonymous comment...',
+    installAppTitle: 'Install GolpoGhor App', installAppSub: 'Faster access & better notifications', installBtn: 'Install'
+  },
+  bn: {
+    online: 'অনলাইন', inRoom: 'জন আছে', leave: 'বের হও', badge: 'লগইন ছাড়াই · ১০০% অ্যানোনিমাস',
+    title: 'অপরিচিত কারো সাথে গল্প করুন', subtitle: 'কোনো অ্যাকাউন্ট বা লগইনের ঝামেলা ছাড়াই সরাসরি অ্যানোনিমাস চ্যাট শুরু করুন।',
+    trust1: '🔒 লগইন লাগে না', trust2: '⚡ ফাস্ট ম্যাচিং', trust3: '🛡️ সেফটি ফিল্টার',
+    regionLabel: 'লোকেশন বেছে নিন', regionWorldwide: 'ওয়ার্ল্ডওয়াইড', regionBd: 'শুধু বাংলাদেশ',
+    moodLabel: 'তোমার মুড (ঐচ্ছিক)', moodBored: 'বোরিং', moodLateNight: 'রাতের আড্ডা', moodAdvice: 'পরামর্শ চাই', moodFunny: 'ফানি',
+    tagsLabel: 'আপনার ইন্টারেস্ট (ঐচ্ছিক, Enter চাপুন)', startBtn: 'চ্যাট শুরু করুন',
+    privateRoomBtn: 'প্রাইভেট', groupRoomsBtn: 'গ্রুপস', confessionBtn: 'ওয়াল',
+    ephemeralNote: '🛡️ আপনারা দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে। কোনো হিস্ট্রি থাকে না।',
+    privateRoomDesc: 'সিক্রেট কোড বা ডিরেক্ট লিংক বানিয়ে বন্ধুকে পাঠাও।', createCodeBtn: 'সিক্রেট কোড বানাও',
+    copyCode: 'কোড কপি', copyLink: 'লিংক কপি', waitingFriend: 'তোমার বন্ধুর জয়েন করার অপেক্ষা চলছে...',
+    orDivider: '— অথবা —', joinBtn: 'জয়েন', createBtn: 'বানাও',
+    groupModalDesc: 'নিকনেম দাও, রুমে ঢোকো বা নিজের রুম বানাও!', grpAdda: 'রাতের আড্ডা', grpCricket: 'ক্রিকেট আড্ডা', grpAnime: 'অ্যানিমে জোন', grpStudy: 'পড়াশোনা ও ক্যারিয়ার',
+    rules: 'ভদ্রতা বজায় রাখুন। চ্যাটটি ১৮+ ইউজারদের জন্য।', privacyLink: 'নিয়মাবলী ও প্রাইভেসি পলিসি',
+    report: 'রিপোর্ট করুন', saveChat: 'চ্যাট সেভ (.txt)', saveChatDesc: 'বর্তমান চ্যাট ডাউনলোড করুন', saveChatShort: 'চ্যাট সেভ', chatSaved: 'চ্যাট সেভ হয়েছে!', noChatToSave: 'সেভ করার মতো কোনো মেসেজ নেই।',
+    addFriend: 'অ্যাড ফ্রেন্ড', alreadyFriends: '✅ ফ্রেন্ডস', messagesTitle: 'মেসেজ', newRequests: 'নতুন মেসেজ রিকোয়েস্ট',
+    unfriend: 'আনফ্রেন্ড', blockedTitle: 'ব্লক লিস্ট', noBlocked: 'কাউকে ব্লক করা হয়নি।', unblock: 'আনব্লক',
+    blockConfirm: 'এই ইউজারকে ব্লক করবে? সে ফ্রেন্ড লিস্ট থেকে সরে যাবে এবং মেসেজ দিতে পারবে না।',
+    notePrompt: '২৪ ঘণ্টার নোট লেখো (মুছতে খালি রাখো):', noteUpdated: 'নোট আপডেট হয়েছে!', unsentText: 'মেসেজ আনসেন্ড করা হয়েছে',
+    nickPrompt: 'তোমার নিকনেম লেখো:', nickUpdated: 'নিকনেম আপডেট হয়েছে!', friendRenamed: 'ফ্রেন্ডের নাম বদলেছে!', renamePrompt: 'ফ্রেন্ডের নতুন নাম দাও:',
+    activeNow: 'অ্যাক্টিভ আছে', offline: 'অফলাইন', noFriends: 'এখনো কোনো ফ্রেন্ড নেই। চ্যাট থেকে অ্যাড করো!', newMessageTab: 'নতুন মেসেজ',
+    you: 'আপনি', stranger: 'স্ট্রেঞ্জার', share: 'লিংক শেয়ার করুন', shareDesc: 'বন্ধুদের সাথে শেয়ার করুন', backHome: 'ইন্টারেস্ট বদলান',
+    settings: 'সেটিংস', light: 'লাইট', dark: 'ডার্ক', auto: 'ফোন', chatSection: 'চ্যাট প্রেফারেন্স', moreSection: 'আরও',
+    bubbleColor: 'বাবল কালার', bubbleColorDesc: 'চ্যাট বাবলের রঙ বেছে নাও', matchInterests: 'ইন্টারেস্ট ম্যাচিং', matchInterestsDesc: 'ট্যাগ যোগ বা পরিবর্তন করুন',
+    autoConnect: 'অটো-কানেক্ট', autoConnectDesc: 'চ্যাট শেষ হলে অটো নতুন স্ট্রেঞ্জার খুঁজবে', sounds: 'সাউন্ড', soundsDesc: 'মেসেজ এলে হালকা সাউন্ড হবে',
+    language: 'ভাষা', helpSafety: 'হেল্প ও সেফটি', seen: 'দেখেছে', sent: 'পাঠানো হয়েছে', dmTyping: 'টাইপ করছে',
+    away: 'স্ট্রেঞ্জার এখন বাইরে আছেন।', back: 'স্ট্রেঞ্জার ফিরে এসেছেন।',
+    icebreakers: ['👋 হাই! কেমন আছো?', '📍 কোন জেলা থেকে?', '🎵 একটা ভালো গান সাজেস্ট করো', '🤔 যেকোনো প্রশ্ন করো'],
+    searching: 'স্ট্রেঞ্জার খোঁজা হচ্ছে...', searchingSub: 'আপনার জন্য একজন ম্যাচ খোঁজা হচ্ছে',
+    connectedStatus: 'স্ট্রেঞ্জারের সাথে কানেক্টেড', privateStatus: 'প্রাইভেট রুম কানেক্টেড',
+    connected: 'একজন স্ট্রেঞ্জারের সাথে কানেক্ট হয়েছেন। হাই বলুন!', privateConnected: '🔐 প্রাইভেট রুমে কানেক্ট হয়েছেন!',
+    commonPrefix: 'কমন ইন্টারেস্ট: ', moodPrefix: 'ম্যাচড মুড: ',
+    disconnected: 'স্ট্রেঞ্জার ডিসকানেক্ট করে দিয়েছেন।', youDisconnected: 'আপনি চ্যাট শেষ করেছেন।', typing: 'স্ট্রেঞ্জার টাইপ করছেন',
+    stop: 'থামুন', really: 'নিশ্চিত?', newChat: 'নেক্সট', placeholder: 'মেসেজ লিখুন...',
+    editingMsg: '✏️ মেসেজ এডিট করছেন', editedLabel: '(এডিটেড)',
+    chatEndedTitle: 'চ্যাট শেষ হয়েছে', chatEndedSub: 'স্ট্রেঞ্জারের সাথে কথা বলে কেমন লাগলো?',
+    rateGood: 'ভালো লেগেছে', rateBad: 'ভালো লাগেনি', ratingThanks: 'আপনার মতামতের জন্য ধন্যবাদ!',
+    talkAgainIncomingText: '✨ স্ট্রেঞ্জার আবার কথা বলতে চাইছে!', newChatBtn: 'নতুন চ্যাট', talkAgainBtn: 'আবার কথা বলুন',
+    talkAgainWaiting: 'অপেক্ষা চলছে...', talkAgainUnavailable: 'স্ট্রেঞ্জার ইতিমধ্যে চলে গেছেন।', talkAgainDeclined: 'স্ট্রেঞ্জার রিকোয়েস্ট বাতিল করেছেন।',
+    homeBtn: 'হোম',
+    ageTitle: 'শুরু করার আগে (১৮+)', ageDesc: 'নিরাপদ পরিবেশ রাখতে নিচের নিয়মগুলো নিশ্চিত করুন:',
+    rule1: 'আপনার বয়স কমপক্ষে ১৮ বছর।', rule2: 'কোনো গালাগালি, হয়রানি বা স্প্যাম লিংক নয়।', rule3: 'নিজের ব্যক্তিগত তথ্য শেয়ার করবেন না।', rule4: 'দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে।',
+    cancel: 'বাতিল', agreeBtn: 'আমি ১৮+ ও সম্মত', privacyTitle: 'নিয়মাবলী ও প্রাইভেসি',
+    privacyBody1: 'গল্পঘরে কোনো অ্যাকাউন্ট লাগে না। র‍্যান্ডম চ্যাট দুজন লিভ করলেই মুছে যায়।',
+    privacyBody2: 'শুধুমাত্র স্প্যাম ও রিপোর্ট নিয়ন্ত্রণের জন্য সাময়িকভাবে মেমোরিতে IP ট্র্যাক করা হয়।',
+    close: 'বন্ধ করুন', copied: 'কপি হয়েছে!',
+    voiceReqPrompt: 'স্ট্রেঞ্জার ভয়েস মেসেজ পাঠাতে চান।', accept: 'এক্সেপ্ট', decline: 'বাতিল',
+    voiceReqSent: '🎤 ভয়েস রিকোয়েস্ট গেছে। এক্সেপ্টের অপেক্ষা করুন...', voiceReqAlready: 'রিকোয়েস্ট আগেই পাঠানো হয়েছে...',
+    voiceEnabledMsg: '🎤 ভয়েস মেসেজ চালু! এখন 🎤 চেপে রেকর্ড করুন।', voiceDeclinedMsg: 'স্ট্রেঞ্জার ভয়েস রিকোয়েস্ট বাতিল করেছেন।',
+    micDenied: 'মাইক্রোফোন পারমিশন দেওয়া হয়নি!', voiceLabel: 'ভয়েস মেসেজ',
+    photoReqPrompt: 'স্ট্রেঞ্জার ছবি পাঠাতে চান।', photoReqSent: '📷 ছবির রিকোয়েস্ট গেছে। এক্সেপ্টের অপেক্ষা করুন...',
+    photoReqAlready: 'ছবির রিকোয়েস্ট আগেই পাঠানো হয়েছে...', photoEnabledMsg: '📷 ছবি শেয়ারিং চালু! এখন 📷 চেপে ছবি পাঠান।',
+    photoDeclinedMsg: 'স্ট্রেঞ্জার ছবির রিকোয়েস্ট বাতিল করেছেন।', sendPhotoTitle: 'ছবি পাঠান', viewOnceTitle: 'View Once (একবার দেখা যাবে)',
+    viewOnceDesc: 'একবার দেখার পরই ছবিটা মুছে যাবে', sendBtnText: 'পাঠান', viewOnceTap: 'ছবি · দেখতে ট্যাপ করুন',
+    viewOnceSent: 'ছবি (View Once)', viewOnceOpened: 'দেখা হয়ে গেছে', viewOnceViewerNote: 'View Once — বন্ধ করলেই ছবিটা মুছে যাবে',
+    photoError: 'ছবিটা লোড করা যায়নি।', tapToReveal: '👁️ ছবি দেখতে ট্যাপ করো',
+    todTruth: 'ট্রুথ (Truth)', todDare: 'ডেয়ার (Dare)', todRandom: 'র‍্যান্ডম T/D', todCustom: 'নিজে লেখো (Custom)',
+    customTodTitle: 'নিজের মতো Truth বা Dare', customTodPlaceholder: 'তোমার নিজের প্রশ্ন বা চ্যালেঞ্জ লেখো...',
+    customByYou: '✍️ তুমি লিখেছো', customByStranger: '✍️ স্ট্রেঞ্জার লিখেছে',
+    playTtt: 'কাটাকুটি গেম', tttInvitePrompt: 'স্ট্রেঞ্জার তোমার সাথে কাটাকুটি খেলতে চায়!', tttInviteSent: '🎮 কাটাকুটি খেলার ইনভাইট পাঠানো হয়েছে!',
+    tttDeclined: 'স্ট্রেঞ্জার গেম ইনভাইট বাতিল করেছেন।', rematch: 'আবার খেলো', yourTurn: 'তোমার চাল', strangerTurn: 'স্ট্রেঞ্জারের চাল',
+    youWon: '🎉 তুমি জিতেছো!', strangerWon: '😢 স্ট্রেঞ্জার জিতেছে!', drawGame: '🤝 ম্যাচ ড্র!', replyingTo: 'রিপ্লাই: ',
+    joinedGroup: 'রুমে জয়েন করেছে', leftGroup: 'রুম থেকে বের হয়েছে',
+    recoveryTitle: 'সিক্রেট রিকভারি কোড', recoveryDesc: 'ফ্রেন্ডলিস্ট ব্যাকআপ বা রিস্টোর',
+    recoveryInfo: 'এই কোডটা সেভ রাখো! ফোন বদলালে বা ব্রাউজার ক্লিয়ার করলে এখানে কোড বসিয়ে সব ফ্রেন্ড ও মেসেজ ফেরত পাবে।',
+    restoreDivider: '— কোড দিয়ে রিস্টোর —', restoreBtn: 'রিস্টোর', chooseAvatar: 'অ্যাভাটার বেছে নাও', useInitials: 'নামের অক্ষর',
+    confessionTitle: 'গল্প ওয়াল', postBtn: 'পোস্ট', noConfessions: 'এখনো কোনো পোস্ট নেই। তুমিই প্রথম লেখো!',
+    commentsBtn: 'কমেন্ট', writeComment: 'অ্যানোনিমাস কমেন্ট লেখো...',
+    installAppTitle: 'GolpoGhor অ্যাপ ইনস্টল করো', installAppSub: 'দ্রুত অ্যাক্সেস ও ভালো নোটিফিকেশন', installBtn: 'ইনস্টল'
+  }
 };
 
 const t = (k) => i18n[lang][k] || i18n.en[k] || k;
@@ -76,6 +256,75 @@ const getMyNick = () => groupNickInput.value.trim() || localStorage.getItem('gg_
 const registerGuest = () => socket.emit('guest_register', { guestId, nickname: getMyNick(), avatar: myAvatar });
 socket.on('connect', registerGuest);
 
+// ==========================================
+// REGION SELECTOR
+// ==========================================
+function syncRegionUI() {
+  document.querySelectorAll('.region-btn').forEach((b) => b.classList.toggle('active', b.dataset.region === selectedRegion));
+}
+document.querySelectorAll('.region-btn').forEach((btn) => btn.addEventListener('click', () => {
+  selectedRegion = btn.dataset.region === 'bd' ? 'bd' : 'worldwide';
+  localStorage.setItem('gg_region', selectedRegion);
+  syncRegionUI();
+}));
+syncRegionUI();
+
+// ==========================================
+// POST-CHAT POPUP MODAL (RATING / TALK AGAIN / SAVE / HOME)
+// ==========================================
+function openPostChatModal(endedBy = 'stranger') {
+  postChatTitle.textContent = endedBy === 'you' ? t('youDisconnected') : t('chatEndedTitle');
+  postChatSub.textContent = t('chatEndedSub');
+  rateGoodBtn.classList.remove('selected');
+  rateBadBtn.classList.remove('selected-bad');
+  rateGoodBtn.disabled = rateBadBtn.disabled = false;
+  talkAgainIncomingBox.style.display = 'none';
+  postTalkAgainBtn.disabled = false;
+  postTalkAgainBtn.innerHTML = `🔄 <span>${t('talkAgainBtn')}</span>`;
+  postSaveChatBtn.style.display = chatTranscript.length ? 'inline-flex' : 'none';
+  postChatModal.classList.add('open');
+}
+
+function closePostChatModal() {
+  postChatModal.classList.remove('open');
+  talkAgainIncomingBox.style.display = 'none';
+}
+
+rateGoodBtn.addEventListener('click', () => {
+  rateGoodBtn.classList.add('selected');
+  rateGoodBtn.disabled = rateBadBtn.disabled = true;
+  socket.emit('chat_rating', { rating: 'good' });
+  showToast(t('ratingThanks'));
+});
+
+rateBadBtn.addEventListener('click', () => {
+  rateBadBtn.classList.add('selected-bad');
+  rateGoodBtn.disabled = rateBadBtn.disabled = true;
+  socket.emit('chat_rating', { rating: 'bad' });
+  showToast(t('ratingThanks'));
+});
+
+postNewChatBtn.addEventListener('click', () => { closePostChatModal(); beginSearchNow(); });
+postHomeBtn.addEventListener('click', () => { closePostChatModal(); goHome(); });
+postSaveChatBtn.addEventListener('click', downloadChatTranscript);
+postTalkAgainBtn.addEventListener('click', () => {
+  postTalkAgainBtn.disabled = true;
+  postTalkAgainBtn.innerHTML = `⏳ <span>${t('talkAgainWaiting')}</span>`;
+  socket.emit('talk_again_request');
+});
+acceptTalkAgainBtn.addEventListener('click', () => {
+  talkAgainIncomingBox.style.display = 'none';
+  socket.emit('talk_again_accept');
+});
+declineTalkAgainBtn.addEventListener('click', () => {
+  talkAgainIncomingBox.style.display = 'none';
+  socket.emit('talk_again_decline');
+});
+postChatModal.addEventListener('click', (e) => { if (e.target === postChatModal) closePostChatModal(); });
+
+// ==========================================
+// FRIENDS, PROFILE & DM LOGIC
+// ==========================================
 function editMyNickname() { const next = prompt(t('nickPrompt'), localStorage.getItem('gg_nick') || ''); if (next === null) return; const clean = next.trim().slice(0, 18); if (!clean) return; localStorage.setItem('gg_nick', clean); groupNickInput.value = clean; registerGuest(); renderMessagesTab(); showToast(t('nickUpdated')); }
 function editMyNote() { const next = prompt(t('notePrompt'), friendsState.myNote || ''); if (next === null) return; socket.emit('guest_set_note', { guestId, note: next.trim().slice(0, 40) }); showToast(t('noteUpdated')); }
 const getAvatarGradient = (id = '') => AVATAR_GRADIENTS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % AVATAR_GRADIENTS.length];
@@ -181,7 +430,7 @@ function appendDmBubble(msg) {
   }
   wrap.appendChild(bubble); row.appendChild(wrap);
   if (msg.reactions && !msg.unsent) applyDmReactions(row, msg.reactions);
-  box.appendChild(row); box.scrollTop = box.scrollHeight;
+  box.appendChild(row); scrollToBottom(box, true);
 }
 
 function stopDmRecording(cancel = false) { clearInterval(dmRecordTimer); dmRecordTimer = null; if (dmRecorder && dmRecorder.state !== 'inactive') { if (cancel) dmAudioChunks = []; try { dmRecorder.stop(); } catch (_) {} } if (dmStream) { dmStream.getTracks().forEach((tr) => tr.stop()); dmStream = null; } dmIsRecording = false; dmVoiceBtn.classList.remove('recording'); dmVoiceBtn.textContent = '🎤'; }
@@ -201,7 +450,7 @@ async function startDmRecording() {
 function openMessagesTab() { moreDropdown.classList.remove('open'); funDropdown.classList.remove('open'); emojiPicker.classList.remove('open'); closeSettings(); confessionView.classList.remove('open'); messagesView.classList.add('open'); messagesListView.classList.remove('hidden'); dmThreadView.classList.remove('open'); activeFriendId = null; clearDmReply(); stopDmRecording(true); setDmTyping(false); registerGuest(); renderMessagesTab(); }
 function closeMessagesTab() { if (activeFriendId) socket.emit('dm_typing', { fromId: guestId, toId: activeFriendId, isTyping: false }); messagesView.classList.remove('open'); dmThreadView.classList.remove('open'); messagesListView.classList.remove('hidden'); activeFriendId = null; clearDmReply(); stopDmRecording(true); setDmTyping(false); }
 function setDmTyping(isTyping) { const el = $('dmTypingIndicator'); if (el) el.innerHTML = isTyping ? `<span>${t('dmTyping')}</span><span class="typing-dots"><span></span><span></span><span></span></span>` : ''; }
-function updateDmSeenLabel(isSeen) { const box = $('dmMessages'); box.querySelectorAll('.dm-seen-label').forEach((el) => el.remove()); const last = box.lastElementChild; if (!last || !last.classList.contains('mine')) return; const lbl = document.createElement('div'); lbl.className = 'dm-seen-label' + (isSeen ? ' seen' : ''); lbl.textContent = isSeen ? t('seen') : t('sent'); box.appendChild(lbl); box.scrollTop = box.scrollHeight; }
+function updateDmSeenLabel(isSeen) { const box = $('dmMessages'); box.querySelectorAll('.dm-seen-label').forEach((el) => el.remove()); const last = box.lastElementChild; if (!last || !last.classList.contains('mine')) return; const lbl = document.createElement('div'); lbl.className = 'dm-seen-label' + (isSeen ? ' seen' : ''); lbl.textContent = isSeen ? t('seen') : t('sent'); box.appendChild(lbl); scrollToBottom(box, true); }
 
 window.__editMyNote = editMyNote;
 window.__unblockUser = (targetId) => socket.emit('unblock_user', { guestId, targetId });
@@ -230,7 +479,9 @@ $('dmInput').addEventListener('input', () => { if (!activeFriendId) return; sock
 addFriendMenuBtn.addEventListener('click', () => { moreDropdown.classList.remove('open'); if (!currentPartnerGuestId || addFriendMenuBtn.disabled) return; socket.emit('friend_request_send', { fromId: guestId, fromNick: getMyNick(), toId: currentPartnerGuestId }); });
 POPULAR_EMOJIS.forEach((em) => { const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'emoji-item'; btn.textContent = em; btn.addEventListener('click', (e) => { e.stopPropagation(); if (!msgInput.disabled) { msgInput.value += em; msgInput.focus(); } }); emojiPicker.appendChild(btn); });
 
+// ==========================================
 // CONFESSION WALL UI
+// ==========================================
 function renderConfessionFeed() {
   const feed = $('confFeed');
   if (!confessionsList.length) {
@@ -272,8 +523,13 @@ $('refreshConfessionBtn').addEventListener('click', () => socket.emit('confessio
 document.querySelectorAll('.conf-tag-btn').forEach((b) => b.addEventListener('click', () => { selectedConfTag = b.dataset.ctag; document.querySelectorAll('.conf-tag-btn').forEach((x) => x.classList.toggle('active', x === b)); }));
 $('postConfessionBtn').addEventListener('click', () => { const text = $('confTextInput').value.trim(); if (!text) return; socket.emit('confession_create', { guestId, text, tag: selectedConfTag }); $('confTextInput').value = ''; });
 
-const setReply = (owner, text) => { activeReply = { owner, text: String(text).slice(0, 120) }; replyBarWho.textContent = t('replyingTo') + (owner === 'you' ? t('you') : t('stranger')); replyBarText.textContent = activeReply.text; replyBar.classList.add('open'); msgInput.focus(); };
+// ==========================================
+// REPLY & REAL-TIME MESSAGE EDITING
+// ==========================================
+const setReply = (owner, text) => { clearEditMode(); activeReply = { owner, text: String(text).slice(0, 120) }; replyBarWho.textContent = t('replyingTo') + (owner === 'you' ? t('you') : t('stranger')); replyBarText.textContent = activeReply.text; replyBar.classList.add('open'); msgInput.focus(); };
 const clearReply = () => { activeReply = null; replyBar.classList.remove('open'); };
+const startEditMessage = (id, currentText) => { clearReply(); editingMsg = { id, text: currentText }; editBarText.textContent = currentText; editBar.classList.add('open'); msgInput.value = currentText; msgInput.focus(); };
+const clearEditMode = () => { if (editingMsg) { editingMsg = null; editBar.classList.remove('open'); msgInput.value = ''; } else { editBar.classList.remove('open'); } };
 const setGroupReply = (nickname, text) => { activeGroupReply = { nickname, text: String(text).slice(0, 100) }; groupReplyWho.textContent = t('replyingTo') + nickname; groupReplyText.textContent = activeGroupReply.text; groupReplyBar.classList.add('open'); groupMsgInput.focus(); };
 const clearGroupReply = () => { activeGroupReply = null; groupReplyBar.classList.remove('open'); };
 const setCustomTodMode = (mode) => { customTodMode = mode; pickTruthBtn.classList.toggle('active', mode === 'truth'); pickDareBtn.classList.toggle('active', mode === 'dare'); };
@@ -321,7 +577,17 @@ function playBeep(freq = 620) { if (!soundsEnabled) return; try { const ctx = ne
 function openSettings() { moreDropdown.classList.remove('open'); funDropdown.classList.remove('open'); emojiPicker.classList.remove('open'); settingsOverlay.classList.add('open'); settingsDrawer.classList.add('open'); }
 function closeSettings() { settingsOverlay.classList.remove('open'); settingsDrawer.classList.remove('open'); }
 
-function goHome() { clearTimeout(autoConnectTimer); clearUnreadTabAlert(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearGroupReply(); if (chatState === 'connected' || chatState === 'searching') socket.emit('stop_chat'); if (currentGroupKey) { socket.emit('leave_group'); currentGroupKey = null; currentGroupName = ''; } currentPartnerGuestId = null; syncAddFriendButtonState(); chatState = 'idle'; hasUnread = false; chatView.style.display = groupView.style.display = 'none'; landingHeader.style.display = landingView.style.display = 'flex'; moreDropdown.classList.remove('open'); funDropdown.classList.remove('open'); emojiPicker.classList.remove('open'); closeSettings(); closeMessagesTab(); confessionView.classList.remove('open'); }
+function goHome() {
+  clearTimeout(autoConnectTimer); clearUnreadTabAlert(); closePostChatModal();
+  resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode(); clearGroupReply();
+  if (chatState === 'connected' || chatState === 'searching') socket.emit('stop_chat');
+  if (currentGroupKey) { socket.emit('leave_group'); currentGroupKey = null; currentGroupName = ''; }
+  currentPartnerGuestId = null; syncAddFriendButtonState(); chatState = 'idle'; hasUnread = false;
+  chatView.style.display = groupView.style.display = 'none';
+  landingHeader.style.display = landingView.style.display = 'flex';
+  moreDropdown.classList.remove('open'); funDropdown.classList.remove('open'); emojiPicker.classList.remove('open');
+  closeSettings(); closeMessagesTab(); confessionView.classList.remove('open');
+}
 
 const setStatus = (state, text) => { statusDot.className = 'status-dot ' + state; statusText.textContent = text; };
 const updateInterestsStatus = () => { interestsStatus.textContent = tags.length ? `${tags.length} active ›` : 'Off ›'; };
@@ -329,13 +595,72 @@ const clearSeenLabels = () => messagesEl.querySelectorAll('.seen-label').forEach
 const removeIcebreakers = () => messagesEl.querySelector('.icebreakers')?.remove();
 const closeAllReactionBars = () => messagesEl.querySelectorAll('.reaction-bar').forEach((el) => el.remove());
 
-function showIcebreakers() { removeIcebreakers(); const wrap = document.createElement('div'); wrap.className = 'icebreakers'; t('icebreakers').forEach((phrase) => { const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ice-btn'; btn.textContent = phrase; btn.addEventListener('click', () => sendMessageText(phrase)); wrap.appendChild(btn); }); messagesEl.appendChild(wrap); messagesEl.scrollTop = messagesEl.scrollHeight; }
+function showIcebreakers() { removeIcebreakers(); const wrap = document.createElement('div'); wrap.className = 'icebreakers'; t('icebreakers').forEach((phrase) => { const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ice-btn'; btn.textContent = phrase; btn.addEventListener('click', () => sendMessageText(phrase)); wrap.appendChild(btn); }); messagesEl.appendChild(wrap); scrollToBottom(messagesEl, true); }
 function applyReactionToRow(row, emoji) { const wrap = row?.querySelector('.bubble-wrap'); if (!wrap) return; let badge = wrap.querySelector('.reaction-badge'); if (!emoji) { badge?.remove(); row.classList.remove('has-reaction'); return; } if (!badge) { badge = document.createElement('span'); badge.className = 'reaction-badge'; wrap.appendChild(badge); } badge.textContent = emoji; row.classList.add('has-reaction'); }
-function openReactionBar(row, sender, seq, replyPreviewText) { if (chatState !== 'connected') return; const already = row.querySelector('.reaction-bar'); closeAllReactionBars(); if (already) return; const bar = document.createElement('div'); bar.className = 'reaction-bar'; const cur = row.querySelector('.reaction-badge')?.textContent || ''; REACTION_EMOJIS.forEach((em) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'react-opt'; b.textContent = em; b.addEventListener('click', (e) => { e.stopPropagation(); const next = cur === em ? '' : em; applyReactionToRow(row, next); socket.emit('react_message', { owner: sender === 'stranger' ? 'you' : 'stranger', seq, emoji: next }); closeAllReactionBars(); }); bar.appendChild(b); }); const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'react-opt'; rep.textContent = '↩️'; rep.addEventListener('click', (e) => { e.stopPropagation(); closeAllReactionBars(); setReply(sender, replyPreviewText); }); bar.appendChild(rep); row.appendChild(bar); }
 
-const addSystemMessage = (text, variant = '') => { const d = document.createElement('div'); d.className = variant ? `sys-msg ${variant}` : 'sys-msg'; d.textContent = text; messagesEl.appendChild(d); messagesEl.scrollTop = messagesEl.scrollHeight; };
-function addChatMessage(sender, text, replyTo = null) { removeIcebreakers(); const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq, timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); chatTranscript.push({ time: timeStr, sender: sender === 'you' ? t('you') : t('stranger'), text }); saveChatMenuBtn.style.display = 'flex'; const row = document.createElement('div'); row.className = `msg-row ${sender}`; row.dataset.msgKey = `${sender}-${seq}`; const wrap = document.createElement('div'); wrap.className = 'bubble-wrap'; const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.title = timeStr; if (replyTo?.text) { const q = document.createElement('div'); q.className = 'quoted-reply'; q.innerHTML = `<span class="quoted-reply-who">${replyTo.owner === 'you' ? t('you') : t('stranger')}</span><span class="quoted-reply-txt"></span>`; q.querySelector('.quoted-reply-txt').textContent = replyTo.text; bubble.appendChild(q); } const sp = document.createElement('span'); sp.textContent = text; bubble.appendChild(sp); bubble.addEventListener('click', (e) => { e.stopPropagation(); openReactionBar(row, sender, seq, text); }); wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); messagesEl.scrollTop = messagesEl.scrollHeight; }
-function addVoiceMessage(sender, audioSrc, duration = 0) { removeIcebreakers(); const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq, timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), label = `🎤 ${t('voiceLabel')}${duration ? ` · ${duration}s` : ''}`; chatTranscript.push({ time: timeStr, sender: sender === 'you' ? t('you') : t('stranger'), text: `[${label}]` }); saveChatMenuBtn.style.display = 'flex'; const row = document.createElement('div'); row.className = `msg-row ${sender}`; row.dataset.msgKey = `${sender}-${seq}`; const wrap = document.createElement('div'); wrap.className = 'bubble-wrap'; const bubble = document.createElement('div'); bubble.className = 'bubble voice-bubble'; const meta = document.createElement('div'); meta.className = 'voice-meta'; meta.textContent = label; const audioEl = document.createElement('audio'); audioEl.controls = true; audioEl.preload = 'metadata'; audioEl.src = audioSrc; audioEl.addEventListener('click', (e) => e.stopPropagation()); bubble.append(meta, audioEl); bubble.addEventListener('click', (e) => { e.stopPropagation(); openReactionBar(row, sender, seq, label); }); wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); messagesEl.scrollTop = messagesEl.scrollHeight; }
+function openReactionBar(row, sender, seq, replyPreviewText, msgId = null) {
+  if (chatState !== 'connected') return;
+  const already = row.querySelector('.reaction-bar'); closeAllReactionBars(); if (already) return;
+  const bar = document.createElement('div'); bar.className = 'reaction-bar';
+  const cur = row.querySelector('.reaction-badge')?.textContent || '';
+  REACTION_EMOJIS.forEach((em) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'react-opt'; b.textContent = em;
+    b.addEventListener('click', (e) => { e.stopPropagation(); const next = cur === em ? '' : em; applyReactionToRow(row, next); socket.emit('react_message', { owner: sender === 'stranger' ? 'you' : 'stranger', seq, emoji: next }); closeAllReactionBars(); });
+    bar.appendChild(b);
+  });
+  const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'react-opt'; rep.textContent = '↩️';
+  rep.addEventListener('click', (e) => { e.stopPropagation(); closeAllReactionBars(); const liveTxt = row.querySelector('.msg-text')?.textContent || replyPreviewText; setReply(sender, liveTxt); });
+  bar.appendChild(rep);
+
+  if (sender === 'you' && msgId) {
+    const editBtn = document.createElement('button'); editBtn.type = 'button'; editBtn.className = 'react-opt'; editBtn.title = 'Edit'; editBtn.textContent = '✏️';
+    editBtn.addEventListener('click', (e) => { e.stopPropagation(); closeAllReactionBars(); const liveTxt = row.querySelector('.msg-text')?.textContent || replyPreviewText; startEditMessage(msgId, liveTxt); });
+    bar.appendChild(editBtn);
+  }
+  row.appendChild(bar);
+}
+
+const addSystemMessage = (text, variant = '') => { const d = document.createElement('div'); d.className = variant ? `sys-msg ${variant}` : 'sys-msg'; d.textContent = text; messagesEl.appendChild(d); scrollToBottom(messagesEl, true); };
+
+function addChatMessage(sender, text, replyTo = null, msgId = null) {
+  removeIcebreakers();
+  const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq;
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  chatTranscript.push({ id: msgId, time: timeStr, sender: sender === 'you' ? t('you') : t('stranger'), text });
+  saveChatMenuBtn.style.display = 'flex';
+  const row = document.createElement('div'); row.className = `msg-row ${sender}`;
+  row.dataset.msgKey = `${sender}-${seq}`;
+  if (msgId) row.dataset.msgId = msgId;
+  const wrap = document.createElement('div'); wrap.className = 'bubble-wrap';
+  const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.title = timeStr;
+  if (replyTo?.text) {
+    const q = document.createElement('div'); q.className = 'quoted-reply';
+    q.innerHTML = `<span class="quoted-reply-who">${replyTo.owner === 'you' ? t('you') : t('stranger')}</span><span class="quoted-reply-txt"></span>`;
+    q.querySelector('.quoted-reply-txt').textContent = replyTo.text;
+    bubble.appendChild(q);
+  }
+  const sp = document.createElement('span'); sp.className = 'msg-text'; sp.textContent = text;
+  bubble.appendChild(sp);
+  bubble.addEventListener('click', (e) => { e.stopPropagation(); openReactionBar(row, sender, seq, sp.textContent, msgId); });
+  wrap.appendChild(bubble); row.appendChild(wrap);
+  messagesEl.appendChild(row);
+  scrollToBottom(messagesEl, sender === 'you');
+}
+
+function addVoiceMessage(sender, audioSrc, duration = 0) {
+  removeIcebreakers();
+  const seq = sender === 'you' ? ++myMsgSeq : ++strangerMsgSeq, timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), label = `🎤 ${t('voiceLabel')}${duration ? ` · ${duration}s` : ''}`;
+  chatTranscript.push({ time: timeStr, sender: sender === 'you' ? t('you') : t('stranger'), text: `[${label}]` });
+  saveChatMenuBtn.style.display = 'flex';
+  const row = document.createElement('div'); row.className = `msg-row ${sender}`; row.dataset.msgKey = `${sender}-${seq}`;
+  const wrap = document.createElement('div'); wrap.className = 'bubble-wrap';
+  const bubble = document.createElement('div'); bubble.className = 'bubble voice-bubble';
+  const meta = document.createElement('div'); meta.className = 'voice-meta'; meta.textContent = label;
+  const audioEl = document.createElement('audio'); audioEl.controls = true; audioEl.preload = 'metadata'; audioEl.src = audioSrc; audioEl.addEventListener('click', (e) => e.stopPropagation());
+  bubble.append(meta, audioEl);
+  bubble.addEventListener('click', (e) => { e.stopPropagation(); openReactionBar(row, sender, seq, label); });
+  wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); scrollToBottom(messagesEl, true);
+}
 
 function addPhotoMessage(sender, imageSrc, viewOnce = false) {
   removeIcebreakers();
@@ -361,24 +686,72 @@ function addPhotoMessage(sender, imageSrc, viewOnce = false) {
     bubble.appendChild(bw);
     bubble.addEventListener('click', (e) => { e.stopPropagation(); openReactionBar(row, sender, seq, '📷 Photo'); });
   }
-  wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); messagesEl.scrollTop = messagesEl.scrollHeight;
+  wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); scrollToBottom(messagesEl, true);
 }
 
-function addTodCard(mode, prompt, isCustom = false, by = '') { removeIcebreakers(); const card = document.createElement('div'); card.className = 'tod-card'; card.innerHTML = `<span class="tod-badge ${mode}">${mode === 'truth' ? '💙 TRUTH' : '🔥 DARE'}</span><div class="tod-text"></div>`; card.querySelector('.tod-text').textContent = prompt; if (isCustom) { const meta = document.createElement('div'); meta.className = 'tod-meta'; meta.textContent = by === 'you' ? t('customByYou') : t('customByStranger'); card.appendChild(meta); } messagesEl.appendChild(card); messagesEl.scrollTop = messagesEl.scrollHeight; }
-function addGroupMessage(msg) { const isMe = msg.senderId === socket.id, row = document.createElement('div'); row.className = `msg-row ${isMe ? 'you' : 'stranger'}`; if (!isMe) { const nick = document.createElement('div'); nick.className = 'group-nick'; nick.textContent = msg.nickname; row.appendChild(nick); } const wrap = document.createElement('div'); wrap.className = 'bubble-wrap'; const bubble = document.createElement('div'); bubble.className = 'bubble'; if (msg.replyTo?.text) { const q = document.createElement('div'); q.className = 'quoted-reply'; q.innerHTML = `<span class="quoted-reply-who"></span><span class="quoted-reply-txt"></span>`; q.querySelector('.quoted-reply-who').textContent = msg.replyTo.nickname; q.querySelector('.quoted-reply-txt').textContent = msg.replyTo.text; bubble.appendChild(q); } const txt = document.createElement('span'); txt.textContent = msg.text; bubble.appendChild(txt); bubble.addEventListener('click', () => setGroupReply(msg.nickname, msg.text)); wrap.appendChild(bubble); row.appendChild(wrap); groupMessagesEl.appendChild(row); groupMessagesEl.scrollTop = groupMessagesEl.scrollHeight; }
-const addGroupSystem = (text, variant = '') => { const d = document.createElement('div'); d.className = variant ? `sys-msg ${variant}` : 'sys-msg'; d.textContent = text; groupMessagesEl.appendChild(d); groupMessagesEl.scrollTop = groupMessagesEl.scrollHeight; };
+function addTodCard(mode, prompt, isCustom = false, by = '') { removeIcebreakers(); const card = document.createElement('div'); card.className = 'tod-card'; card.innerHTML = `<span class="tod-badge ${mode}">${mode === 'truth' ? '💙 TRUTH' : '🔥 DARE'}</span><div class="tod-text"></div>`; card.querySelector('.tod-text').textContent = prompt; if (isCustom) { const meta = document.createElement('div'); meta.className = 'tod-meta'; meta.textContent = by === 'you' ? t('customByYou') : t('customByStranger'); card.appendChild(meta); } messagesEl.appendChild(card); scrollToBottom(messagesEl, true); }
+function addGroupMessage(msg) { const isMe = msg.senderId === socket.id, row = document.createElement('div'); row.className = `msg-row ${isMe ? 'you' : 'stranger'}`; if (!isMe) { const nick = document.createElement('div'); nick.className = 'group-nick'; nick.textContent = msg.nickname; row.appendChild(nick); } const wrap = document.createElement('div'); wrap.className = 'bubble-wrap'; const bubble = document.createElement('div'); bubble.className = 'bubble'; if (msg.replyTo?.text) { const q = document.createElement('div'); q.className = 'quoted-reply'; q.innerHTML = `<span class="quoted-reply-who"></span><span class="quoted-reply-txt"></span>`; q.querySelector('.quoted-reply-who').textContent = msg.replyTo.nickname; q.querySelector('.quoted-reply-txt').textContent = msg.replyTo.text; bubble.appendChild(q); } const txt = document.createElement('span'); txt.textContent = msg.text; bubble.appendChild(txt); bubble.addEventListener('click', () => setGroupReply(msg.nickname, msg.text)); wrap.appendChild(bubble); row.appendChild(wrap); groupMessagesEl.appendChild(row); scrollToBottom(groupMessagesEl, isMe); }
+const addGroupSystem = (text, variant = '') => { const d = document.createElement('div'); d.className = variant ? `sys-msg ${variant}` : 'sys-msg'; d.textContent = text; groupMessagesEl.appendChild(d); scrollToBottom(groupMessagesEl, true); };
 const setTyping = (isTyping) => { typingIndicator.innerHTML = isTyping ? `<span>${t('typing')}</span><span class="typing-dots"><span></span><span></span><span></span></span>` : ''; };
 const updateActionButton = () => { actionBtn.className = ''; actionBtn.textContent = chatState === 'disconnected' ? (actionBtn.classList.add('new-chat'), t('newChat')) : confirmStop ? (actionBtn.classList.add('confirm'), t('really')) : t('stop'); };
 const setInputsEnabled = (enabled) => { msgInput.disabled = sendBtn.disabled = emojiBtn.disabled = voiceBtn.disabled = photoBtn.disabled = funMenuBtn.disabled = !enabled; if (!enabled) { emojiPicker.classList.remove('open'); funDropdown.classList.remove('open'); } };
 const showSearchRadar = () => { messagesEl.innerHTML = `<div class="search-radar-wrap" id="searchRadar"><div class="radar-rings"><span class="radar-ring"></span><span class="radar-ring"></span><span class="radar-ring"></span><div class="radar-core">GG</div></div><div class="radar-title">${t('searching')}</div><div class="radar-sub">${t('searchingSub')}</div></div>`; };
 
-function downloadChatTranscript() { moreDropdown.classList.remove('open'); if (!chatTranscript.length) return; const blob = new Blob([`GolpoGhor Chat\nSaved: ${new Date().toLocaleString()}\n\n${chatTranscript.map((m) => `[${m.time}] ${m.sender}: ${m.text}`).join('\n')}\n`], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `golpoghor-${Date.now()}.txt`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); showToast(t('chatSaved')); }
-function appendPostChatSaveButton() { if (!chatTranscript.length) return; const wrap = document.createElement('div'); wrap.className = 'post-chat-actions'; const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'save-chat-pill'; btn.innerHTML = `💾 <span>${t('saveChat')}</span>`; btn.addEventListener('click', downloadChatTranscript); wrap.appendChild(btn); messagesEl.appendChild(wrap); messagesEl.scrollTop = messagesEl.scrollHeight; }
+function downloadChatTranscript() {
+  moreDropdown.classList.remove('open'); closeSettings();
+  if (!chatTranscript.length) return showToast(t('noChatToSave'));
+  const blob = new Blob([`GolpoGhor Chat\nSaved: ${new Date().toLocaleString()}\n\n${chatTranscript.map((m) => `[${m.time}] ${m.sender}: ${m.text}`).join('\n')}\n`], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `golpoghor-${Date.now()}.txt`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); showToast(t('chatSaved'));
+}
 
-function beginSearchNow() { clearTimeout(autoConnectTimer); clearUnreadTabAlert(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); if (tagInput.value.trim()) { addTag(tagInput.value); tagInput.value = ''; } landingHeader.style.display = landingView.style.display = groupView.style.display = 'none'; chatView.style.display = 'flex'; setTyping(false); hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false; chatState = 'searching'; confirmStop = false; setInputsEnabled(false); reportBtn.style.display = 'none'; setStatus('searching', t('searching')); showSearchRadar(); updateActionButton(); socket.emit('find_stranger', { tags, mood: selectedMood }); }
-const sendMessageText = (raw) => { const text = raw.trim(); if (!text || chatState !== 'connected') return; socket.emit('send_message', { text, replyTo: activeReply }); clearReply(); socket.emit('typing', false); emojiPicker.classList.remove('open'); msgInput.focus(); };
+function beginSearchNow() {
+  clearTimeout(autoConnectTimer); clearUnreadTabAlert(); closePostChatModal();
+  resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
+  if (tagInput.value.trim()) { addTag(tagInput.value); tagInput.value = ''; }
+  landingHeader.style.display = landingView.style.display = groupView.style.display = 'none';
+  chatView.style.display = 'flex';
+  setTyping(false); hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none';
+  currentPartnerGuestId = null; syncAddFriendButtonState(); myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false;
+  chatState = 'searching'; confirmStop = false; setInputsEnabled(false); reportBtn.style.display = 'none';
+  setStatus('searching', t('searching')); showSearchRadar(); updateActionButton();
+  socket.emit('find_stranger', { tags, mood: selectedMood, region: selectedRegion });
+}
 
-function handleActionClick() { clearTimeout(autoConnectTimer); if (chatState === 'disconnected') return beginSearchNow(); if (chatState === 'searching') { socket.emit('stop_chat'); $('searchRadar')?.remove(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setStatus('disconnected', t('youDisconnected')); addSystemMessage(t('youDisconnected'), 'pill'); updateActionButton(); return; } if (!confirmStop) { confirmStop = true; updateActionButton(); } else { socket.emit('stop_chat'); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false); reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); setTyping(false); closeAllReactionBars(); removeIcebreakers(); setStatus('disconnected', t('youDisconnected')); addSystemMessage(t('youDisconnected'), 'pill'); appendPostChatSaveButton(); updateActionButton(); } }
+const sendMessageText = (raw) => {
+  const text = raw.trim();
+  if (!text || chatState !== 'connected') return;
+  if (editingMsg) {
+    socket.emit('edit_message', { id: editingMsg.id, text });
+    clearEditMode();
+    msgInput.focus();
+    return;
+  }
+  socket.emit('send_message', { text, replyTo: activeReply });
+  clearReply(); socket.emit('typing', false); emojiPicker.classList.remove('open'); msgInput.focus();
+};
+
+function handleActionClick() {
+  clearTimeout(autoConnectTimer);
+  if (chatState === 'disconnected') return beginSearchNow();
+  if (chatState === 'searching') {
+    socket.emit('stop_chat'); $('searchRadar')?.remove();
+    resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
+    chatState = 'disconnected'; confirmStop = false; hasUnread = false;
+    setStatus('disconnected', t('youDisconnected')); addSystemMessage(t('youDisconnected'), 'pill'); updateActionButton();
+    return;
+  }
+  if (!confirmStop) { confirmStop = true; updateActionButton(); }
+  else {
+    socket.emit('stop_chat');
+    resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
+    chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false);
+    reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState();
+    setTyping(false); closeAllReactionBars(); removeIcebreakers();
+    setStatus('disconnected', t('youDisconnected')); addSystemMessage(t('youDisconnected'), 'pill');
+    updateActionButton();
+    openPostChatModal('you');
+  }
+}
 
 const syncQuickTagStates = () => { document.querySelectorAll('.quick-tag').forEach((b) => b.classList.toggle('active', tags.some((x) => x.toLowerCase() === b.dataset.tag.toLowerCase()))); updateInterestsStatus(); };
 function renderTags() { tagContainer.querySelectorAll('.tag-chip').forEach((el) => el.remove()); tags.forEach((tag) => { const chip = document.createElement('span'); chip.className = 'tag-chip'; chip.textContent = tag; const rm = document.createElement('button'); rm.textContent = '×'; rm.onclick = () => { tags = tags.filter((x) => x !== tag); renderTags(); }; chip.appendChild(rm); tagContainer.insertBefore(chip, tagInput); }); syncQuickTagStates(); }
@@ -393,10 +766,11 @@ document.querySelectorAll('.mood-pill').forEach((pill) => pill.addEventListener(
 }));
 
 startBtn.addEventListener('click', () => requireAge(beginSearchNow)); actionBtn.addEventListener('click', handleActionClick);
-sendBtn.addEventListener('click', () => { sendMessageText(msgInput.value); msgInput.value = ''; });
-$('cancelReplyBtn').addEventListener('click', clearReply); $('cancelGroupReplyBtn').addEventListener('click', clearGroupReply);
+sendBtn.addEventListener('click', () => { const v = msgInput.value; msgInput.value = ''; sendMessageText(v); });
+$('cancelReplyBtn').addEventListener('click', clearReply); $('cancelEditBtn').addEventListener('click', clearEditMode); $('cancelGroupReplyBtn').addEventListener('click', clearGroupReply);
 [$('chatHomeBtn'), $('landingHomeBtn'), $('menuHomeBtn'), $('editInterestsRow'), $('groupHomeBtn'), leaveGroupBtn].forEach((el) => el.addEventListener('click', goHome));
 saveChatMenuBtn.addEventListener('click', downloadChatTranscript);
+$('drawerSaveChatRow').addEventListener('click', downloadChatTranscript);
 
 $('openPrivateBtn').addEventListener('click', () => requireAge(() => { $('privateCreateBox').style.display = 'block'; $('privateWaitingBox').style.display = 'none'; $('joinCodeInput').value = ''; privateModal.classList.add('open'); }));
 $('closePrivateBtn').addEventListener('click', () => { socket.emit('stop_chat'); privateModal.classList.remove('open'); });
@@ -461,15 +835,18 @@ $('menuShareBtn').addEventListener('click', doShare); $('drawerShareRow').addEve
 $('openPrivacyBtn').addEventListener('click', () => privacyModal.classList.add('open')); $('closePrivacyBtn').addEventListener('click', () => privacyModal.classList.remove('open'));
 $('cancelAgeBtn').addEventListener('click', () => { ageModal.classList.remove('open'); pendingActionAfterAge = null; }); $('confirmAgeBtn').addEventListener('click', () => { localStorage.setItem('ts_age_ok', '1'); ageModal.classList.remove('open'); pendingActionAfterAge?.(); pendingActionAfterAge = null; });
 
-msgInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendMessageText(msgInput.value); msgInput.value = ''; } });
+msgInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = msgInput.value; msgInput.value = ''; sendMessageText(v); } });
 msgInput.addEventListener('input', () => { if (chatState !== 'connected') return; socket.emit('typing', true); clearTimeout(typingTimeout); typingTimeout = setTimeout(() => socket.emit('typing', false), 1200); });
-reportBtn.addEventListener('click', () => { moreDropdown.classList.remove('open'); if (chatState !== 'connected') return; socket.emit('report_partner'); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false); reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); setTyping(false); closeAllReactionBars(); removeIcebreakers(); setStatus('disconnected', 'Reported'); addSystemMessage('User reported & chat ended.', 'warn'); appendPostChatSaveButton(); updateActionButton(); });
+reportBtn.addEventListener('click', () => { moreDropdown.classList.remove('open'); if (chatState !== 'connected') return; socket.emit('report_partner'); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false); reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); setTyping(false); closeAllReactionBars(); removeIcebreakers(); setStatus('disconnected', 'Reported'); addSystemMessage('User reported & chat ended.', 'warn'); updateActionButton(); openPostChatModal('you'); });
 
 const notifySeenIfVisible = () => { if (chatState === 'connected' && hasUnread && !document.hidden) { socket.emit('messages_seen'); hasUnread = false; } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) clearUnreadTabAlert(); if (chatState === 'connected') { socket.emit('user_presence', document.hidden); if (!document.hidden) notifySeenIfVisible(); } });
 window.addEventListener('focus', () => { clearUnreadTabAlert(); if (chatState === 'connected') { socket.emit('user_presence', false); notifySeenIfVisible(); } });
 setInterval(() => { if (messagesView.classList.contains('open')) renderMessagesTab(); }, 60000);
 
+// ==========================================
+// SOCKET LISTENERS
+// ==========================================
 socket.on('online_count', (c) => { onlineCountTop.textContent = onlineCountChat.textContent = c; });
 socket.on('group_counts', (counts = {}) => ['adda', 'cricket', 'anime', 'study'].forEach((k) => { const el = $(`cnt-${k}`); if (el) el.textContent = `${counts[k] || 0}`; }));
 socket.on('groups_list', (payload = {}) => {
@@ -521,9 +898,43 @@ socket.on('group_message', (msg) => { addGroupMessage(msg); if (msg.senderId !==
 socket.on('group_system', ({ type, nickname, count }) => { groupMemberCount.textContent = count; addGroupSystem(`${nickname} ${type === 'join' ? t('joinedGroup') : t('leftGroup')}`); });
 socket.on('group_warning', (msg) => addGroupSystem(msg, 'warn')); socket.on('group_kicked', (msg) => { showToast(msg); goHome(); });
 
-socket.on('matched', ({ commonTags, matchedMood, isPrivate, partnerGuestId }) => { clearTimeout(autoConnectTimer); clearUnreadTabAlert(); privateModal.classList.remove('open'); groupsModal.classList.remove('open'); landingHeader.style.display = landingView.style.display = groupView.style.display = 'none'; chatView.style.display = 'flex'; resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); currentPartnerGuestId = partnerGuestId || null; syncAddFriendButtonState(); chatState = 'connected'; confirmStop = false; hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none'; myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false; messagesEl.innerHTML = ''; setInputsEnabled(true); reportBtn.style.display = 'flex'; setStatus('connected', isPrivate ? t('privateStatus') : t('connectedStatus')); addSystemMessage(isPrivate ? t('privateConnected') : t('connected')); if (commonTags?.length) addSystemMessage(t('commonPrefix') + commonTags.join(', '), 'match-tag'); if (matchedMood) addSystemMessage(t('moodPrefix') + matchedMood, 'match-tag'); showIcebreakers(); updateActionButton(); playBeep(700); msgInput.focus(); });
-socket.on('message_sent', ({ text, replyTo }) => { clearSeenLabels(); addChatMessage('you', text, replyTo); });
-socket.on('receive_message', ({ text, replyTo }) => { setTyping(false); addChatMessage('stranger', text, replyTo); playBeep(520); hasUnread = true; if (document.hidden) startUnreadTabAlert(); else notifySeenIfVisible(); });
+socket.on('matched', ({ commonTags, matchedMood, isPrivate, partnerGuestId }) => {
+  clearTimeout(autoConnectTimer); clearUnreadTabAlert(); closePostChatModal();
+  privateModal.classList.remove('open'); groupsModal.classList.remove('open');
+  landingHeader.style.display = landingView.style.display = groupView.style.display = 'none';
+  chatView.style.display = 'flex';
+  resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
+  currentPartnerGuestId = partnerGuestId || null; syncAddFriendButtonState();
+  chatState = 'connected'; confirmStop = false; hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none';
+  myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false; messagesEl.innerHTML = '';
+  setInputsEnabled(true); reportBtn.style.display = 'flex';
+  setStatus('connected', isPrivate ? t('privateStatus') : t('connectedStatus'));
+  addSystemMessage(isPrivate ? t('privateConnected') : t('connected'));
+  if (commonTags?.length) addSystemMessage(t('commonPrefix') + commonTags.join(', '), 'match-tag');
+  if (matchedMood) addSystemMessage(t('moodPrefix') + matchedMood, 'match-tag');
+  showIcebreakers(); updateActionButton(); playBeep(700); msgInput.focus();
+});
+
+socket.on('message_sent', ({ id, text, replyTo }) => { clearSeenLabels(); addChatMessage('you', text, replyTo, id); });
+socket.on('receive_message', ({ id, text, replyTo }) => { setTyping(false); addChatMessage('stranger', text, replyTo, id); playBeep(520); hasUnread = true; if (document.hidden) startUnreadTabAlert(); else notifySeenIfVisible(); });
+
+socket.on('message_edited', ({ id, text }) => {
+  const row = messagesEl.querySelector(`.msg-row[data-msg-id="${id}"]`);
+  if (row) {
+    const sp = row.querySelector('.msg-text');
+    if (sp) sp.textContent = text;
+    const bubble = row.querySelector('.bubble');
+    if (bubble && !bubble.querySelector('.edited-tag')) {
+      const tag = document.createElement('span');
+      tag.className = 'edited-tag';
+      tag.textContent = t('editedLabel');
+      bubble.appendChild(tag);
+    }
+  }
+  const item = chatTranscript.find((m) => m.id === id);
+  if (item) item.text = `${text} (edited)`;
+});
+
 socket.on('tod_prompt', ({ mode, prompt, isCustom, by }) => { addTodCard(mode, prompt, isCustom, by); playBeep(640); });
 
 socket.on('ttt_invite_received', () => { if (chatState === 'connected') { tttRequestBanner.classList.add('open'); playBeep(680); } });
@@ -544,15 +955,48 @@ socket.on('photo_declined', () => { photoRequestPending = false; addSystemMessag
 socket.on('photo_sent', ({ image, viewOnce }) => { clearSeenLabels(); addPhotoMessage('you', image, viewOnce); });
 socket.on('receive_photo', ({ image, viewOnce }) => { setTyping(false); addPhotoMessage('stranger', image, viewOnce); playBeep(580); hasUnread = true; if (document.hidden) startUnreadTabAlert(); else notifySeenIfVisible(); });
 
-socket.on('partner_seen', () => { clearSeenLabels(); const myMsgs = messagesEl.querySelectorAll('.msg-row.you'); if (!myMsgs.length) return; const el = document.createElement('div'); el.className = 'seen-label'; el.textContent = t('seen'); myMsgs[myMsgs.length - 1].appendChild(el); messagesEl.scrollTop = messagesEl.scrollHeight; });
+socket.on('partner_seen', () => { clearSeenLabels(); const myMsgs = messagesEl.querySelectorAll('.msg-row.you'); if (!myMsgs.length) return; const el = document.createElement('div'); el.className = 'seen-label'; el.textContent = t('seen'); myMsgs[myMsgs.length - 1].appendChild(el); scrollToBottom(messagesEl, false); });
 socket.on('partner_presence', (isAway) => { if (chatState === 'connected' && isAway !== lastPartnerAway) { lastPartnerAway = isAway; addSystemMessage(isAway ? t('away') : t('back'), 'pill'); } });
 socket.on('partner_reaction', ({ owner, seq, emoji }) => applyReactionToRow(messagesEl.querySelector(`.msg-row[data-msg-key="${owner}-${seq}"]`), emoji));
 socket.on('warning_msg', (msg) => addSystemMessage(msg, 'warn')); socket.on('partner_typing', setTyping);
 
-socket.on('partner_disconnected', () => { resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false); reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState(); setTyping(false); closeAllReactionBars(); removeIcebreakers(); setStatus('disconnected', t('disconnected')); addSystemMessage(t('disconnected'), 'pill'); appendPostChatSaveButton(); updateActionButton(); if (autoConnect) autoConnectTimer = setTimeout(() => { if (chatState === 'disconnected') beginSearchNow(); }, 1600); });
-socket.on('system_error', (msg) => { $('searchRadar')?.remove(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); chatState = 'disconnected'; hasUnread = false; setInputsEnabled(false); setTyping(false); setStatus('disconnected', msg); addSystemMessage(msg, 'warn'); updateActionButton(); });
+socket.on('talk_again_incoming', () => {
+  if (chatState === 'disconnected') {
+    if (!postChatModal.classList.contains('open')) openPostChatModal('stranger');
+    talkAgainIncomingBox.style.display = 'block';
+    playBeep(700);
+  }
+});
+socket.on('talk_again_unavailable', () => {
+  postTalkAgainBtn.disabled = true;
+  postTalkAgainBtn.innerHTML = `🔄 <span>${t('talkAgainBtn')}</span>`;
+  showToast(t('talkAgainUnavailable'));
+});
+socket.on('talk_again_declined', () => {
+  postTalkAgainBtn.disabled = true;
+  postTalkAgainBtn.innerHTML = `🔄 <span>${t('talkAgainBtn')}</span>`;
+  showToast(t('talkAgainDeclined'));
+});
 
-// PUSH NOTIFICATIONS
+socket.on('partner_disconnected', () => {
+  resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
+  chatState = 'disconnected'; confirmStop = false; hasUnread = false; setInputsEnabled(false);
+  reportBtn.style.display = 'none'; currentPartnerGuestId = null; syncAddFriendButtonState();
+  setTyping(false); closeAllReactionBars(); removeIcebreakers();
+  setStatus('disconnected', t('disconnected')); addSystemMessage(t('disconnected'), 'pill');
+  updateActionButton();
+  if (autoConnect) {
+    autoConnectTimer = setTimeout(() => { if (chatState === 'disconnected') beginSearchNow(); }, 1600);
+  } else {
+    openPostChatModal('stranger');
+  }
+});
+
+socket.on('system_error', (msg) => { $('searchRadar')?.remove(); resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode(); chatState = 'disconnected'; hasUnread = false; setInputsEnabled(false); setTyping(false); setStatus('disconnected', msg); addSystemMessage(msg, 'warn'); updateActionButton(); });
+
+// ==========================================
+// PUSH NOTIFICATIONS & PWA
+// ==========================================
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -576,7 +1020,6 @@ async function enablePushNotifications() {
 }
 $('enablePushBtn').addEventListener('click', enablePushNotifications);
 
-// ONE-TAP PWA INSTALL BANNER
 let deferredPwaPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -592,7 +1035,6 @@ $('pwaInstallBtn').addEventListener('click', async () => {
 });
 $('pwaDismissBtn').addEventListener('click', () => { localStorage.setItem('gg_pwa_dismissed', '1'); $('pwaInstallBanner').classList.remove('show'); });
 
-// DIRECT PRIVATE ROOM LINK (?room=CODE)
 function checkDirectRoomLink() {
   const code = new URLSearchParams(window.location.search).get('room');
   if (!code) return;
