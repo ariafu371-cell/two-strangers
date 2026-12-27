@@ -222,14 +222,14 @@ const i18n = {
     installAppTitle: 'Install GolpoGhor App', installAppSub: 'Faster access & better notifications', installBtn: 'Install'
   },
   bn: {
-    online: 'অনলাইন', inRoom: 'জন আছে', leave: 'বের হও', badge: 'লগইন ছাড়াই · ১০০% অ্যানোনিমাস',
-    title: 'অপরিচিত কারো সাথে গল্প করুন', subtitle: 'কোনো অ্যাকাউন্ট বা লগইনের ঝামেলা ছাড়াই সরাসরি অ্যানোনিমাস চ্যাট শুরু করুন।',
+    online: 'অনলাইন', inRoom: 'জন আছে', leave: 'বের হও', badge: 'লগইন ছাড়াই · ১০০% অ্যানোনিমাস',
+    title: 'অপরিচিত কারো সাথে গল্প করুন', subtitle: 'কোনো অ্যাকাউন্ট বা লগইনের ঝামেলা ছাড়াই সরাসরি অ্যানোনিমাস চ্যাট শুরু করুন।',
     trust1: '🔒 লগইন লাগে না', trust2: '⚡ ফাস্ট ম্যাচিং', trust3: '🛡️ সেফটি ফিল্টার',
-    regionLabel: 'লোকেশন বেছে নিন', regionWorldwide: 'ওয়ার্ল্ডওয়াইড', regionBd: 'শুধু বাংলাদেশ',
+    regionLabel: 'লোকেশন বেছে নিন', regionWorldwide: 'ওয়ার্ল্ডওয়াইড', regionBd: 'শুধু বাংলাদেশ',
     moodLabel: 'তোমার মুড (ঐচ্ছিক)', moodBored: 'বোরিং', moodLateNight: 'রাতের আড্ডা', moodAdvice: 'পরামর্শ চাই', moodFunny: 'ফানি',
     tagsLabel: 'আপনার ইন্টারেস্ট (ঐচ্ছিক, Enter চাপুন)', startBtn: 'চ্যাট শুরু করুন',
     privateRoomBtn: 'প্রাইভেট', groupRoomsBtn: 'গ্রুপস', confessionBtn: 'ওয়াল',
-    ephemeralNote: '🛡️ আপনারা দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে। কোনো হিস্ট্রি থাকে না।',
+    ephemeralNote: '🛡️ আপনারা দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে। কোনো হিস্ট্রি থাকে না।',
     privateRoomDesc: 'সিক্রেট কোড বা ডিরেক্ট লিংক বানিয়ে বন্ধুকে পাঠাও।', createCodeBtn: 'সিক্রেট কোড বানাও',
     copyCode: 'কোড কপি', copyLink: 'লিংক কপি', waitingFriend: 'তোমার বন্ধুর জয়েন করার অপেক্ষা চলছে...',
     orDivider: '— অথবা —', joinBtn: 'জয়েন', createBtn: 'বানাও',
@@ -258,18 +258,18 @@ const i18n = {
     editingMsg: '✏️ মেসেজ এডিট করছেন', editedLabel: '(এডিটেড)',
     rudeCardTitle: 'আপনার মেসেজে খারাপ শব্দ আছে', rudeCardDesc: 'অপর পাশের ইউজার এটি ব্লার দেখছে। আপনি চাইলে এখনই আনসেন্ড করতে পারেন।',
     unsendBtn: 'আনসেন্ড', keepItBtn: 'রেখে দিন (Keep it)',
-    rudeWarnTitle: 'সতর্কবার্তা (Warning)', rudeWarnDesc: 'এখানে গালাগালি বা ১৮+ শব্দ নিষেধ। নিরাপত্তার জন্য আপনার মেসেজটি অটোমেটিক আনসেন্ড করা হয়েছে।',
-    rudeWarnEndedDesc: 'বারবার খারাপ শব্দ ব্যবহারের কারণে চ্যাট শেষ করে দেওয়া হয়েছে।', understandBtn: 'বুঝেছি',
-    tapToShowRude: '⚠️ খারাপ শব্দ · দেখতে ট্যাপ করুন', msgAutoUnsent: 'নিরাপত্তার জন্য মেসেজ অটো-আনসেন্ড করা হয়েছে',
-    chatEndedTitle: 'চ্যাট শেষ হয়েছে', chatEndedSub: 'স্ট্রেঞ্জারের সাথে কথা বলে কেমন লাগলো?',
+    rudeWarnTitle: 'সতর্কবার্তা (Warning)', rudeWarnDesc: 'এখানে গালাগালি বা ১৮+ শব্দ নিষেধ। নিরাপত্তার জন্য আপনার মেসেজটি অটোমেটিক আনসেন্ড করা হয়েছে।',
+    rudeWarnEndedDesc: 'বারবার খারাপ শব্দ ব্যবহারের কারণে চ্যাট শেষ করে দেওয়া হয়েছে।', understandBtn: 'বুঝেছি',
+    tapToShowRude: '⚠️ খারাপ শব্দ · দেখতে ট্যাপ করুন', msgAutoUnsent: 'নিরাপত্তার জন্য মেসেজ অটো-আনসেন্ড করা হয়েছে',
+    chatEndedTitle: 'চ্যাট শেষ হয়েছে', chatEndedSub: 'স্ট্রেঞ্জারের সাথে কথা বলে কেমন লাগলো?',
     rateGood: 'ভালো লেগেছে', rateBad: 'ভালো লাগেনি', ratingThanks: 'আপনার মতামতের জন্য ধন্যবাদ!',
     talkAgainIncomingText: '✨ স্ট্রেঞ্জার আবার কথা বলতে চাইছে!', newChatBtn: 'নতুন চ্যাট', talkAgainBtn: 'আবার কথা বলুন',
-    talkAgainWaiting: 'অপেক্ষা চলছে...', talkAgainUnavailable: 'স্ট্রেঞ্জার ইতিমধ্যে চলে গেছেন।', talkAgainDeclined: 'স্ট্রেঞ্জার রিকোয়েস্ট বাতিল করেছেন।',
+    talkAgainWaiting: 'অপেক্ষা চলছে...', talkAgainUnavailable: 'স্ট্রেঞ্জার ইতিমধ্যে চলে গেছেন।', talkAgainDeclined: 'স্ট্রেঞ্জার রিকোয়েস্ট বাতিল করেছেন।',
     homeBtn: 'হোম',
     ageTitle: 'শুরু করার আগে (১৮+)', ageDesc: 'নিরাপদ পরিবেশ রাখতে নিচের নিয়মগুলো নিশ্চিত করুন:',
-    rule1: 'আপনার বয়স কমপক্ষে ১৮ বছর।', rule2: 'কোনো গালাগালি, হয়রানি বা স্প্যাম লিংক নয়।', rule3: 'নিজের ব্যক্তিগত তথ্য শেয়ার করবেন না।', rule4: 'দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে।',
+    rule1: 'আপনার বয়স কমপক্ষে ১৮ বছর।', rule2: 'কোনো গালাগালি, হয়রানি বা স্প্যাম লিংক নয়।', rule3: 'নিজের ব্যক্তিগত তথ্য শেয়ার করবেন না।', rule4: 'দুজন লিভ করলেই চ্যাট সাথে সাথে ডিলিট হয়ে যাবে।',
     cancel: 'বাতিল', agreeBtn: 'আমি ১৮+ ও সম্মত', privacyTitle: 'নিয়মাবলী ও প্রাইভেসি',
-    privacyBody1: 'গল্পঘরে কোনো অ্যাকাউন্ট লাগে না। র‍্যান্ডম চ্যাট দুজন লিভ করলেই মুছে যায়।',
+    privacyBody1: 'গল্পঘরে কোনো অ্যাকাউন্ট লাগে না। র‍্যান্ডম চ্যাট দুজন লিভ করলেই মুছে যায়।',
     privacyBody2: 'শুধুমাত্র স্প্যাম ও রিপোর্ট নিয়ন্ত্রণের জন্য সাময়িকভাবে মেমোরিতে IP ট্র্যাক করা হয়।',
     close: 'বন্ধ করুন', copied: 'কপি হয়েছে!',
     voiceReqPrompt: 'স্ট্রেঞ্জার ভয়েস মেসেজ পাঠাতে চান।', accept: 'এক্সেপ্ট', decline: 'বাতিল',
@@ -777,7 +777,8 @@ function addPhotoMessage(sender, imageSrc, viewOnce = false) {
   }
   attachSwipeToReply(row, () => { if (chatState === 'connected') setReply(sender, '📷 Photo'); });
   wrap.appendChild(bubble); row.appendChild(wrap); messagesEl.appendChild(row); scrollToBottom(messagesEl, true);
-  function addTodCard(mode, prompt, isCustom = false, by = '') {
+}
+function addTodCard(mode, prompt, isCustom = false, by = '') {
   removeIcebreakers();
   const card = document.createElement('div');
   card.className = 'tod-card';
@@ -1225,5 +1226,3 @@ function checkDirectRoomLink() {
 applyTheme(themeMode); applyBubbleColor(bubbleColor); applyLanguage(); updateInterestsStatus();
 checkDirectRoomLink();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-
-}
