@@ -518,7 +518,6 @@ function containsBlockedContent(rawText) {
   if (!rawText) return false;
   const raw = String(rawText);
 
-  // Layer A: Bangla Unicode check
   const bnClean = normalizeBangla(raw);
   const bnTokens = bnClean.split(/[\s,.;:!?()'"`~<>[\]{}\-_/*+।]+/).filter(Boolean);
   if (bnTokens.some((tok) => BN_EXACT_WORDS.includes(tok))) return true;
@@ -526,7 +525,6 @@ function containsBlockedContent(rawText) {
   const bnCompact = bnClean.replace(/[\s,.;:!?()'"`~<>[\]{}\-_/*+।]+/g, '');
   if (BN_ROOT_SLURS.some((w) => bnCompact.includes(w))) return true;
 
-  // Layer B: English & Banglish check
   const lower = raw.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g, '');
   if (enExactRegex.test(lower) || enRootRegex.test(lower)) return true;
 
@@ -773,6 +771,12 @@ function pairUsers(socketA, socketB, commonTags = [], isPrivate = false, matched
 function findMatch(socket, tags, mood = '', region = 'worldwide', allowRandomFallback = false) {
   if (!socket.connected || activePairs.has(socket.id)) return;
 
+  // Clean up any dead/disconnected sockets from queue
+  waitingQueue = waitingQueue.filter((u) => {
+    const s = io.of('/').sockets.get(u.socketId);
+    return s && s.connected && !activePairs.has(u.socketId);
+  });
+
   let bestIndex = -1;
   let bestScore = -1;
   let sharedTags = [];
@@ -820,7 +824,7 @@ function findMatch(socket, tags, mood = '', region = 'worldwide', allowRandomFal
   removeFromQueue(socket.id);
   const entry = { socketId: socket.id, tags, mood, region, timer: null };
   if (!allowRandomFallback) {
-    const waitMs = (tags.length > 0 || mood) ? 5000 : 3000;
+    const waitMs = (tags.length > 0 || mood) ? 2000 : 800;
     entry.timer = setTimeout(() => {
       if (waitingQueue.some((u) => u.socketId === socket.id)) findMatch(socket, tags, mood, region, true);
     }, waitMs);
@@ -1584,7 +1588,6 @@ io.on('connection', (socket) => {
     strikeTracker.set(socket.id, strikes);
     addModLog('NSFW', clientIp, device, `Clicked "Keep it" — Auto-unsent (Strike ${strikes}/3)`);
 
-    // Auto-unsend for both users by default
     socket.emit('message_unsent', { id, autoUnsent: true });
     const partnerSocket = io.of('/').sockets.get(partnerId);
     if (partnerSocket) partnerSocket.emit('message_unsent', { id, autoUnsent: true });
