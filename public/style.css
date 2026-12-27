@@ -153,6 +153,54 @@ body {
 .dropdown-item:disabled { opacity: 0.6; cursor: default; }
 .dropdown-item.danger { color: var(--danger); }
 
+/* PREMIUM RUDE WORDS PROMPT CARD */
+.rude-prompt-card {
+  display: none; flex-direction: column; gap: 6px;
+  background: var(--surface-solid); border: 1.5px solid #d4b46a;
+  border-radius: 20px; padding: 15px 16px; margin: 0 2px 10px;
+  box-shadow: 0 8px 26px rgba(212, 180, 106, 0.22);
+  flex-shrink: 0; animation: fadeUp 0.2s ease;
+}
+.rude-prompt-card.open { display: flex; }
+.rude-prompt-title { font-size: 0.96rem; font-weight: 800; color: var(--text); }
+.rude-prompt-desc { font-size: 0.83rem; color: var(--muted); line-height: 1.4; margin-bottom: 4px; }
+.rude-prompt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 2px; }
+.rude-unsend-btn {
+  padding: 11px 14px; border-radius: 14px; border: none;
+  background: #0b6e4f; color: #fff; font-size: 0.88rem; font-weight: 800;
+  cursor: pointer; transition: transform 0.12s ease, opacity 0.15s;
+}
+.rude-unsend-btn:active { transform: scale(0.97); }
+.rude-keep-btn {
+  padding: 11px 14px; border-radius: 14px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 0.88rem; font-weight: 700;
+  cursor: pointer; transition: transform 0.12s ease, background 0.15s;
+}
+.rude-keep-btn:hover { background: var(--surface-2); }
+.rude-keep-btn:active { transform: scale(0.97); }
+
+/* WARNING POPUP MODAL (ON KEEP IT) */
+.warning-popup-modal { text-align: center !important; max-width: 360px !important; padding: 24px 20px !important; animation: warnShake 0.36s ease !important; }
+@keyframes warnShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.warn-popup-icon { width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 18px; background: rgba(244, 63, 94, 0.14); color: var(--danger); font-size: 1.7rem; display: grid; place-items: center; }
+.warn-strike-pill { display: inline-block; background: rgba(244, 63, 94, 0.12); color: var(--danger); border: 1px solid rgba(244, 63, 94, 0.3); font-size: 0.82rem; font-weight: 800; padding: 5px 14px; border-radius: 999px; margin: 4px 0 16px; }
+.warn-ok-btn { background: linear-gradient(135deg, #f43f5e, #e11d48) !important; box-shadow: 0 8px 20px rgba(244, 63, 94, 0.28) !important; }
+
+/* BLURRED RUDE & UNSENT MESSAGE BUBBLES */
+.bubble.rude-blurred .msg-text { filter: blur(6px); user-select: none; transition: filter 0.2s ease; }
+.bubble.rude-blurred.revealed .msg-text { filter: none; }
+.rude-blur-hint { display: block; font-size: 0.69rem; font-weight: 700; opacity: 0.72; margin-top: 3px; }
+.bubble.unsent-msg { background: transparent !important; color: var(--muted) !important; border: 1px dashed var(--border-strong) !important; font-style: italic; font-size: 0.84rem; box-shadow: none; cursor: default; }
+.msg-meta-row { display: flex; align-items: center; gap: 10px; margin-top: 3px; padding: 0 6px; }
+.inline-unsend-btn { background: none; border: none; color: #0b6e4f; font-size: 0.73rem; font-weight: 800; cursor: pointer; padding: 0; }
+[data-theme="dark"] .inline-unsend-btn { color: #34d399; }
+
 /* MESSAGES & DM VIEW */
 #messagesView, #confessionView { position: fixed; inset: 0; z-index: 75; background: var(--surface-solid); display: none; flex-direction: column; width: 100%; height: var(--vvh, 100dvh); animation: fadeUp 0.2s ease; }
 #messagesView.open, #confessionView.open { display: flex; }
@@ -228,7 +276,7 @@ body {
 .dm-topbar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .dm-stream { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 
-.dm-msg-row { display: flex; flex-direction: column; max-width: 80%; position: relative; animation: msgIn 0.14s ease; }
+.dm-msg-row { display: flex; flex-direction: column; max-width: 80%; position: relative; animation: msgIn 0.14s ease; touch-action: pan-y; will-change: transform; }
 .dm-msg-row.mine { align-self: flex-end; align-items: flex-end; }
 .dm-msg-row.theirs { align-self: flex-start; align-items: flex-start; }
 .dm-msg-row.has-reaction { margin-bottom: 10px; }
@@ -322,7 +370,7 @@ body {
 .ice-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 7px 13px; font-size: 0.8rem; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-sm); }
 .ice-btn:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
 
-.msg-row { display: flex; flex-direction: column; max-width: 78%; position: relative; animation: msgIn 0.16s ease; }
+.msg-row { display: flex; flex-direction: column; max-width: 78%; position: relative; animation: msgIn 0.16s ease; touch-action: pan-y; will-change: transform; }
 @keyframes msgIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .msg-row.you { align-self: flex-end; align-items: flex-end; }
 .msg-row.stranger { align-self: flex-start; align-items: flex-start; }
