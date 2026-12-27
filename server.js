@@ -454,41 +454,91 @@ let totalConnections = 0;
 let totalMatches = 0;
 let totalMessages = 0;
 
-const EN_BLOCKED_WORDS = [
-  'sex', 'sexy', 'sexual', 'sexing', 'sexchat', 'sext', 'sexting',
-  'porn', 'porno', 'xxx', 'nude', 'nudes', 'naked', 'horny', 'hentai',
-  'boob', 'boobs', 'tits', 'titties', 'nipple', 'nipples',
-  'dick', 'cock', 'penis', 'pussy', 'vagina', 'clit', 'anal', 'cum',
-  'blowjob', 'handjob', 'bj', 'masturbate', 'fap', 'orgasm', 'milf', 'bdsm',
-  'fuck', 'fucker', 'fucking', 'fck', 'shit', 'bitch', 'asshole', 'bastard',
-  'slut', 'whore', 'prostitute', 'escort', 'rape',
-  'madarchod', 'mc', 'banchod', 'bc', 'bokachoda', 'chuda', 'chudi', 'choda',
-  'chod', 'chud', 'khanki', 'magi', 'voda', 'bhoda', 'dudh', 'gand', 'gaand',
-  'bara', 'lund', 'randi', 'shala', 'haramjada', 'bal', 'hoga', 'dhon', 'nunu'
+// ==========================================
+// SMART 4-LAYER PROFANITY FILTER (EN / BANGLISH / BN)
+// ==========================================
+const EN_EXACT_WORDS = [
+  'sex', 'sexy', 'sext', 'porn', 'xxx', 'nude', 'nudes', 'naked', 'horny',
+  'boob', 'boobs', 'tits', 'titties', 'dick', 'cock', 'penis', 'pussy', 'clit',
+  'anal', 'cum', 'bj', 'fap', 'milf', 'bdsm', 'rape', 'ass', 'asses',
+  'fuck', 'fck', 'fuk', 'fvck', 'phuck', 'shit', 'bitch', 'slut', 'whore', 'cunt', 'wtf', 'stfu',
+  'mc', 'bc', 'bal', 'baal', 'bara', 'baara', 'dudh', 'dhon', 'nunu', 'hoga',
+  'voda', 'bhoda', 'magi', 'magii', 'gand', 'gaand', 'lund', 'randi', 'rendi',
+  'shala', 'sala', 'abal', 'noti', 'notti', 'kutta', 'shuar', 'suor', 'chod', 'chud'
 ];
 
-const BN_BLOCKED_WORDS = [
-  'সেক্স', 'সেক্সি', 'পর্ন', 'নুড', 'নুডস', 'চোদা', 'চুদ', 'চুদা', 'চুদি',
-  'মাদারচোদ', 'ব্যানচোদ', 'বোকাচোদা', 'খানকি', 'মাগী', 'মাগি', 'ভোদা',
-  'দুধ', 'ধোন', 'ধন', 'হোগা', 'বাল', 'নুনু', 'বেশ্যা', 'রান্ডি', 'হারামজাদা'
+const EN_ROOT_SLURS = [
+  'fuck', 'fck', 'fvck', 'phuck', 'motherfuck', 'muthafuck',
+  'bullshit', 'asshole', 'bitch', 'bastard', 'whore', 'prostitut', 'blowjob', 'handjob', 'masturbat', 'orgasm', 'hentai', 'porno', 'sexchat', 'sexting',
+  'madarchod', 'maderchod', 'madarcod', 'modarchod', 'madarchud',
+  'banchod', 'bainchod', 'behenchod', 'bahenchod', 'benchod', 'bhanchod',
+  'bokachod', 'bokacod', 'bokachud', 'chodna', 'chudna', 'chudai', 'chodai', 'chudir', 'chodir', 'choda', 'chuda', 'chudi', 'chudiye', 'machud', 'machod',
+  'khanki', 'khankir', 'magirpola', 'magibaj', 'vodai', 'bhodai', 'hogamara',
+  'haramjada', 'haramzada', 'harami', 'chutiya', 'chutia', 'gandu', 'gaandu',
+  'laura', 'lawra', 'lauda', 'beshya', 'besha', 'kuttarbaccha', 'kuttarbacha', 'shuorerbaccha', 'suorerbaccha'
 ];
 
-const enBlockedRegex = new RegExp(`\\b(${EN_BLOCKED_WORDS.join('|')})\\b`, 'i');
+const BN_EXACT_WORDS = [
+  'বাল', 'ধন', 'দুধ', 'নটি', 'নুনু', 'আবাল', 'কুত্তা', 'শুয়োর', 'শুয়োর', 'শালা', 'চোদ', 'চুদ'
+];
+
+const BN_ROOT_SLURS = [
+  'সেক্স', 'পর্ন', 'নুড', 'চোদা', 'চুদা', 'চুদি', 'চোদনা', 'চুদনা', 'চুদির', 'চোদাই', 'চুদাই',
+  'মাদারচোদ', 'মাদারচুদ', 'মাদারচোত', 'বাইনচোদ', 'ব্যানচোদ', 'বেনচোদ', 'বোকাচোদা', 'বোকাচুদা',
+  'খানকি', 'খানকী', 'মাগী', 'মাগি', 'ভোদা', 'ভোদাই', 'ধোন', 'হোগা', 'হোগামারা',
+  'বেশ্যা', 'রান্ডি', 'রেন্ডি', 'হারামজাদা', 'হারামি', 'গাণ্ডু', 'গান্ডু',
+  'চুতিয়া', 'চুতিয়া', 'লাউড়া', 'লাউড়া', 'কুত্তারবাচ্চা', 'শুয়োরেরবাচ্চা', 'শুয়োরেরবাচ্চা', 'মাগীরপোলা', 'খানকিরপোলা'
+];
+
+const enExactRegex = new RegExp(`\\b(${EN_EXACT_WORDS.join('|')})\\b`, 'i');
+const enRootRegex = new RegExp(`(${EN_ROOT_SLURS.join('|')})`, 'i');
 const linkRegex = /(https?:\/\/|www\.|[a-zA-Z0-9-]+\.(com|net|org|xyz|io|me|bd|co|info|link|gg|ly|tk|in|online|site)(\/|\b)|t\.me\/|wa\.me\/)/i;
 
-function normalizeForCheck(text) {
-  return text.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/@/g, 'a').replace(/\$/g, 's').replace(/(.)\1{1,}/g, '$1');
+function normalizeLatin(text) {
+  return text
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/0/g, 'o')
+    .replace(/[1!|]/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/[4@]/g, 'a')
+    .replace(/[5$]/g, 's')
+    .replace(/7/g, 't')
+    .replace(/8/g, 'b')
+    .replace(/ph/g, 'f')
+    .replace(/(.)\1{2,}/g, '$1$1')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function normalizeBangla(text) {
+  return text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '');
 }
 
 function containsBlockedContent(rawText) {
-  const lower = rawText.toLowerCase();
-  if (BN_BLOCKED_WORDS.some((w) => rawText.includes(w))) return true;
-  if (enBlockedRegex.test(lower)) return true;
-  const normalized = normalizeForCheck(rawText);
-  if (enBlockedRegex.test(normalized)) return true;
-  const compact = normalized.replace(/[^a-z]/g, '');
-  const strictCompactWords = ['sex', 'porn', 'nude', 'horny', 'fuck', 'pussy', 'madarchod', 'banchod', 'khanki', 'chuda', 'chudi'];
-  if (compact.length <= 12 && strictCompactWords.some((w) => compact === w)) return true;
+  if (!rawText) return false;
+  const raw = String(rawText);
+
+  // Layer A: Bangla Unicode check
+  const bnClean = normalizeBangla(raw);
+  const bnTokens = bnClean.split(/[\s,.;:!?()'"`~<>[\]{}\-_/*+।]+/).filter(Boolean);
+  if (bnTokens.some((tok) => BN_EXACT_WORDS.includes(tok))) return true;
+  if (BN_ROOT_SLURS.some((w) => bnClean.includes(w))) return true;
+  const bnCompact = bnClean.replace(/[\s,.;:!?()'"`~<>[\]{}\-_/*+।]+/g, '');
+  if (BN_ROOT_SLURS.some((w) => bnCompact.includes(w))) return true;
+
+  // Layer B: English & Banglish check
+  const lower = raw.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g, '');
+  if (enExactRegex.test(lower) || enRootRegex.test(lower)) return true;
+
+  const norm = normalizeLatin(raw);
+  if (enExactRegex.test(norm) || enRootRegex.test(norm)) return true;
+
+  const compact = norm.replace(/[^a-z]/g, '');
+  if (enRootRegex.test(compact)) return true;
+
+  const collapsedSpaced = lower.replace(/\b([a-z])(?:\s+([a-z])){1,6}\b/g, (m) => m.replace(/\s+/g, ''));
+  if (enExactRegex.test(collapsedSpaced) || enRootRegex.test(collapsedSpaced)) return true;
+
   return false;
 }
 
@@ -1408,7 +1458,7 @@ io.on('connection', (socket) => {
   });
 
   // ------------------------------------------
-  // 1-ON-1 TEXT MESSAGE (WITH REPLY & EDIT SUPPORT)
+  // 1-ON-1 TEXT MESSAGE (REPLY + EDIT + RUDE-WORD BLUR/UNSEND/KEEP-WARNING)
   // ------------------------------------------
   socket.on('send_message', (data = {}) => {
     if (isIpBanned(clientIp)) {
@@ -1448,19 +1498,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    if (containsBlockedContent(rawText)) {
-      const strikes = (strikeTracker.get(socket.id) || 0) + 1;
-      strikeTracker.set(socket.id, strikes);
-      addModLog('NSFW', clientIp, device, `Strike ${strikes}/3 — "${rawText.slice(0, 50)}"`);
-
-      if (strikes >= 3) {
-        socket.emit('system_error', 'Chat ended due to repeated 18+ / inappropriate words.');
-        disconnectPair(socket.id, true);
-      } else {
-        socket.emit('warning_msg', `18+ or inappropriate words are not allowed! (Warning ${strikes}/3)`);
-      }
-      return;
-    }
+    const isRude = containsBlockedContent(rawText);
 
     let senderReply = null;
     let partnerReply = null;
@@ -1477,7 +1515,18 @@ io.on('connection', (socket) => {
     const roomId = socketToRoom.get(socket.id) || 'Room';
     const room = activeRooms.get(roomId);
     const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
-    const msgEntry = { id: msgId, senderSocketId: socket.id, time: now, roomId, senderLabel, ip: clientIp, device, text: rawText };
+    const msgEntry = {
+      id: msgId,
+      senderSocketId: socket.id,
+      time: now,
+      roomId,
+      senderLabel,
+      ip: clientIp,
+      device,
+      text: isRude ? `[RUDE-BLURRED] ${rawText}` : rawText,
+      isRude,
+      unsent: false
+    };
 
     if (room) {
       room.messages.push(msgEntry);
@@ -1487,9 +1536,65 @@ io.on('connection', (socket) => {
     liveFeed.unshift(msgEntry);
     if (liveFeed.length > 80) liveFeed.pop();
 
-    socket.emit('message_sent', { id: msgId, text: rawText, replyTo: senderReply });
+    socket.emit('message_sent', { id: msgId, text: rawText, replyTo: senderReply, isRude });
     const partnerSocket = io.of('/').sockets.get(partnerId);
-    if (partnerSocket) partnerSocket.emit('receive_message', { id: msgId, text: rawText, replyTo: partnerReply });
+    if (partnerSocket) {
+      partnerSocket.emit('receive_message', { id: msgId, text: rawText, replyTo: partnerReply, blurred: isRude });
+    }
+
+    if (isRude) {
+      addModLog('NSFW', clientIp, device, `Rude prompt shown — "${rawText.slice(0, 50)}"`);
+      socket.emit('rude_word_detected', { id: msgId });
+    }
+    scheduleAdminPush();
+  });
+
+  // UNSEND 1-ON-1 MESSAGE (USER CHOICE OR FROM RUDE CARD)
+  socket.on('unsend_message', ({ id } = {}) => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId || !id) return;
+
+    const room = activeRooms.get(roomId);
+    const targetMsg = room && room.messages.find((m) => m.id === id && m.senderSocketId === socket.id);
+    if (!targetMsg || targetMsg.unsent) return;
+
+    targetMsg.unsent = true;
+    targetMsg.text = '[Unsent]';
+    socket.emit('message_unsent', { id, autoUnsent: false });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) partnerSocket.emit('message_unsent', { id, autoUnsent: false });
+    scheduleAdminPush();
+  });
+
+  // KEEP IT CLICKED ON RUDE MESSAGE -> WARNING POPUP + VIBRATE + AUTO-UNSEND BY DEFAULT
+  socket.on('keep_rude_message', ({ id } = {}) => {
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId || !id) return;
+
+    const room = activeRooms.get(roomId);
+    const targetMsg = room && room.messages.find((m) => m.id === id && m.senderSocketId === socket.id);
+    if (targetMsg && !targetMsg.unsent) {
+      targetMsg.unsent = true;
+      targetMsg.text = '[Auto-Unsent Rude Message]';
+    }
+
+    const strikes = (strikeTracker.get(socket.id) || 0) + 1;
+    strikeTracker.set(socket.id, strikes);
+    addModLog('NSFW', clientIp, device, `Clicked "Keep it" — Auto-unsent (Strike ${strikes}/3)`);
+
+    // Auto-unsend for both users by default
+    socket.emit('message_unsent', { id, autoUnsent: true });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) partnerSocket.emit('message_unsent', { id, autoUnsent: true });
+
+    const ended = strikes >= 3;
+    socket.emit('rude_warning_popup', { strikes, maxStrikes: 3, ended });
+
+    if (ended) {
+      disconnectPair(socket.id, true);
+    }
     scheduleAdminPush();
   });
 
@@ -1503,10 +1608,17 @@ io.on('connection', (socket) => {
     const cleanText = String(text || '').trim().slice(0, 1000);
     if (!cleanText) return;
     if (linkRegex.test(cleanText)) return socket.emit('warning_msg', 'Links are blocked for safety.');
-    if (containsBlockedContent(cleanText)) return socket.emit('warning_msg', '18+ or inappropriate words are not allowed!');
+    if (containsBlockedContent(cleanText)) {
+      const strikes = (strikeTracker.get(socket.id) || 0) + 1;
+      strikeTracker.set(socket.id, strikes);
+      addModLog('NSFW', clientIp, device, `[Edit] Blocked rude edit (Strike ${strikes}/3)`);
+      socket.emit('rude_warning_popup', { strikes, maxStrikes: 3, ended: strikes >= 3 });
+      if (strikes >= 3) disconnectPair(socket.id, true);
+      return;
+    }
 
     const room = activeRooms.get(roomId);
-    const targetMsg = room && room.messages.find((m) => m.id === id && m.senderSocketId === socket.id);
+    const targetMsg = room && room.messages.find((m) => m.id === id && m.senderSocketId === socket.id && !m.unsent);
     if (!targetMsg) return;
 
     targetMsg.text = cleanText;
@@ -1600,12 +1712,8 @@ io.on('connection', (socket) => {
         const strikes = (strikeTracker.get(socket.id) || 0) + 1;
         strikeTracker.set(socket.id, strikes);
         addModLog('NSFW', clientIp, device, `[Custom T/D] Strike ${strikes}/3 — "${customText.slice(0, 50)}"`);
-        if (strikes >= 3) {
-          socket.emit('system_error', 'Chat ended due to repeated 18+ / inappropriate words.');
-          disconnectPair(socket.id, true);
-        } else {
-          socket.emit('warning_msg', `18+ or inappropriate words are not allowed! (Warning ${strikes}/3)`);
-        }
+        socket.emit('rude_warning_popup', { strikes, maxStrikes: 3, ended: strikes >= 3 });
+        if (strikes >= 3) disconnectPair(socket.id, true);
         return;
       }
 
