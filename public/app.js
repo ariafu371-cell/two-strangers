@@ -305,7 +305,12 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', 
 
 const getMyNick = () => groupNickInput.value.trim() || localStorage.getItem('gg_nick') || 'Guest';
 const registerGuest = () => socket.emit('guest_register', { guestId, nickname: getMyNick(), avatar: myAvatar });
-socket.on('connect', registerGuest);
+socket.on('connect', () => {
+  registerGuest();
+  if (chatState === 'searching') {
+    socket.emit('find_stranger', { tags, mood: selectedMood, region: selectedRegion });
+  }
+});
 
 // ==========================================
 // RUDE WORDS CARD & WARNING POPUP
