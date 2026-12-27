@@ -101,7 +101,7 @@ const socketToGuest = new Map();
 const lastConfessionTime = new Map();
 
 function makePairKey(a, b) {
-  return [a, b].sort().join('__');
+  return [String(a).trim(), String(b).trim()].sort().join('__');
 }
 
 function getBdDateStr(offsetDays = 0) {
@@ -387,6 +387,7 @@ const strikeTracker = new Map();
 const ipReports = new Map();
 const userMeta = new Map();
 const ipGeoCache = new Map();
+const ipCountryCache = new Map();
 const moderationLogs = [];
 const liveFeed = [];
 
@@ -450,6 +451,8 @@ const TOD_DATA = {
 };
 
 let roomCounter = 0;
+let maintenanceMode = false;
+const dynamicBannedWords = new Set();
 let totalConnections = 0;
 let totalMatches = 0;
 let totalMessages = 0;
@@ -518,6 +521,13 @@ function containsBlockedContent(rawText) {
   if (!rawText) return false;
   const raw = String(rawText);
 
+  if (dynamicBannedWords.size > 0) {
+    const lowerDyn = normalizeBangla(raw).toLowerCase();
+    for (const w of dynamicBannedWords) {
+      if (lowerDyn.includes(w)) return true;
+    }
+  }
+
   const bnClean = normalizeBangla(raw);
   const bnTokens = bnClean.split(/[\s,.;:!?()'"`~<>[\]{}\-_/*+।]+/).filter(Boolean);
   if (bnTokens.some((tok) => BN_EXACT_WORDS.includes(tok))) return true;
@@ -550,7 +560,7 @@ function lookupIpGeo(ip) {
   if (!ip || ip === 'Unknown' || ip.startsWith('127.') || ip.startsWith('::1') || ip.startsWith('192.168.')) return;
   if (ipGeoCache.has(ip)) return;
   ipGeoCache.set(ip, 'Locating...');
-  const req = http.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,city,countryCode,isp`, { timeout: 3500 }, (res) => {
+  const req = http.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,city,country,countryCode,isp`, { timeout: 3500 }, (res) => {
     let body = '';
     res.on('data', (chunk) => { body += chunk; });
     res.on('end', () => {
@@ -559,8 +569,12 @@ function lookupIpGeo(ip) {
         if (parsed.status === 'success') {
           const loc = [parsed.city, parsed.countryCode].filter(Boolean).join(', ');
           ipGeoCache.set(ip, parsed.isp ? `${loc} · ${parsed.isp}` : loc || 'Unknown Location');
+          if (parsed.countryCode) {
+            ipCountryCache.set(ip, { code: parsed.countryCode, name: parsed.country || parsed.countryCode });
+          }
         } else ipGeoCache.set(ip, 'Location unavailable');
         if (ipGeoCache.size > 500) ipGeoCache.delete(ipGeoCache.keys().next().value);
+        if (ipCountryCache.size > 500) ipCountryCache.delete(ipCountryCache.keys().next().value);
         scheduleAdminPush();
       } catch (_) { ipGeoCache.set(ip, 'Location unavailable'); }
     });
@@ -763,15 +777,31 @@ function pairUsers(socketA, socketB, commonTags = [], isPrivate = false, matched
   const guestA = socketToGuest.get(socketA.id) || null;
   const guestB = socketToGuest.get(socketB.id) || null;
 
-  socketA.emit('matched', { commonTags, matchedMood, isPrivate, partnerGuestId: guestB });
-  socketB.emit('matched', { commonTags, matchedMood, isPrivate, partnerGuestId: guestA });
+  const countryA = metaA ? (ipCountryCache.get(metaA.ip) || null) : null;
+  const countryB = metaB ? (ipCountryCache.get(metaB.ip) || null) : null;
+
+  socketA.emit('matched', {
+    commonTags,
+    matchedMood,
+    isPrivate,
+    partnerGuestId: guestB,
+    partnerCountryCode: countryB ? countryB.code : '',
+    partnerCountryName: countryB ? countryB.name : ''
+  });
+  socketB.emit('matched', {
+    commonTags,
+    matchedMood,
+    isPrivate,
+    partnerGuestId: guestA,
+    partnerCountryCode: countryA ? countryA.code : '',
+    partnerCountryName: countryA ? countryA.name : ''
+  });
   scheduleAdminPush();
 }
 
-function findMatch(socket, tags, mood = '', region = 'worldwide', allowRandomFallback = false) {
+function findMatch(socket, tags, mood = '', region = 'bd', allowRandomFallback = false) {
   if (!socket.connected || activePairs.has(socket.id)) return;
 
-  // Clean up any dead/disconnected sockets from queue
   waitingQueue = waitingQueue.filter((u) => {
     const s = io.of('/').sockets.get(u.socketId);
     return s && s.connected && !activePairs.has(u.socketId);
@@ -788,7 +818,7 @@ function findMatch(socket, tags, mood = '', region = 'worldwide', allowRandomFal
     const candidateSocket = io.of('/').sockets.get(candidate.socketId);
     if (!candidateSocket || !candidateSocket.connected) continue;
 
-    const candRegion = candidate.region || 'worldwide';
+    const candRegion = candidate.region || 'bd';
     if (region === 'bd' && candRegion !== 'bd') continue;
     if (candRegion === 'bd' && region !== 'bd') continue;
 
@@ -852,7 +882,6 @@ function banIpAddress(ip, durationMinutes = 60, reason = 'Restricted by Admin') 
   }
   addModLog('BAN', ip, 'Admin Action', `Banned for ${durationMinutes} min (${reason})`);
 }
-
 // ==========================================
 // MAIN CHAT NAMESPACE
 // ==========================================
@@ -1013,13 +1042,20 @@ io.on('connection', (socket) => {
     if (fromId && toId) emitToGuest(toId, 'dm_partner_typing', { fromId, isTyping: Boolean(isTyping) });
   });
 
+  // FIXED: Fetch LATEST 100 messages (not oldest 100) so new DMs always show up!
   socket.on('dm_history', async ({ guestId, friendId } = {}) => {
     if (!dbReady || !guestId || !friendId) return;
-    const res = await DirectMessage.updateMany({ fromId: friendId, toId: guestId, seen: false }, { $set: { seen: true, delivered: true } });
-    const msgs = await DirectMessage.find({ pairKey: makePairKey(guestId, friendId) }).sort({ createdAt: 1 }).limit(100).lean();
-    socket.emit('dm_history_result', { friendId, messages: msgs.map(formatDmDoc) });
-    await pushFriendsPayload(guestId);
-    if (res.modifiedCount > 0) emitToGuest(friendId, 'dm_seen_update', { byId: guestId });
+    const cleanGuest = String(guestId).trim();
+    const cleanFriend = String(friendId).trim();
+    const res = await DirectMessage.updateMany({ fromId: cleanFriend, toId: cleanGuest, seen: false }, { $set: { seen: true, delivered: true } });
+    const latestMsgs = await DirectMessage.find({ pairKey: makePairKey(cleanGuest, cleanFriend) })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    latestMsgs.reverse();
+    socket.emit('dm_history_result', { friendId: cleanFriend, messages: latestMsgs.map(formatDmDoc) });
+    await pushFriendsPayload(cleanGuest);
+    if (res.modifiedCount > 0) emitToGuest(cleanFriend, 'dm_seen_update', { byId: cleanGuest });
   });
 
   socket.on('dm_mark_seen', async ({ guestId: gid, friendId } = {}) => {
@@ -1169,10 +1205,16 @@ io.on('connection', (socket) => {
     const updated = await Confession.findByIdAndUpdate(confessionId, { $push: { comments: comment } }, { new: true }).lean();
     if (updated) io.of('/').emit('confession_updated', formatConfessionDoc(updated, ''));
   });
-// ------------------------------------------
+
+  // ------------------------------------------
   // 1-ON-1 RANDOM MATCHING (TAGS + MOOD + REGION)
   // ------------------------------------------
   socket.on('find_stranger', (data = {}) => {
+    if (maintenanceMode) {
+      socket.emit('system_error', '🛠️ Maintenance Mode active. Please try again in a few minutes.');
+      return;
+    }
+
     const record = ipReports.get(clientIp);
     if (record && record.bannedUntil && Date.now() < record.bannedUntil) {
       const minsLeft = Math.ceil((record.bannedUntil - Date.now()) / 60000);
@@ -1194,7 +1236,7 @@ io.on('connection', (socket) => {
 
     const rawMood = String(data.mood || '').trim().toLowerCase();
     const cleanMood = VALID_MOODS.has(rawMood) ? rawMood : '';
-    const cleanRegion = data.region === 'bd' ? 'bd' : 'worldwide';
+    const cleanRegion = data.region === 'worldwide' ? 'worldwide' : 'bd';
 
     const meta = userMeta.get(socket.id);
     if (meta) {
@@ -1553,7 +1595,6 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // UNSEND 1-ON-1 MESSAGE (USER CHOICE OR FROM RUDE CARD)
   socket.on('unsend_message', ({ id } = {}) => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -1571,7 +1612,6 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // KEEP IT CLICKED ON RUDE MESSAGE -> WARNING POPUP + VIBRATE + AUTO-UNSEND BY DEFAULT
   socket.on('keep_rude_message', ({ id } = {}) => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -1601,7 +1641,6 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // REAL-TIME MESSAGE EDIT
   socket.on('edit_message', ({ id, text } = {}) => {
     if (isIpBanned(clientIp)) return;
     const partnerId = activePairs.get(socket.id);
@@ -1631,7 +1670,6 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // TALK AGAIN (REMATCH AFTER CHAT ENDS)
   socket.on('talk_again_request', () => {
     if (isIpBanned(clientIp) || activePairs.has(socket.id)) return;
     const prevId = lastPartners.get(socket.id);
@@ -1678,9 +1716,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ------------------------------------------
-  // TRUTH OR DARE (DEFAULT + CUSTOM)
-  // ------------------------------------------
   socket.on('trigger_tod', (data = {}) => {
     if (isIpBanned(clientIp)) {
       kickSocketById(socket.id, 'Your access is temporarily restricted.');
@@ -1744,9 +1779,6 @@ io.on('connection', (socket) => {
     if (partnerSocket) partnerSocket.emit('tod_prompt', { mode, prompt, by: 'stranger', isCustom });
   });
 
-  // ------------------------------------------
-  // MINI-GAME: TIC-TAC-TOE
-  // ------------------------------------------
   socket.on('ttt_invite', () => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -1820,9 +1852,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ------------------------------------------
-  // VOICE MESSAGE EVENTS (PERMISSION GATED)
-  // ------------------------------------------
   socket.on('voice_request', () => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -1896,9 +1925,6 @@ io.on('connection', (socket) => {
     scheduleAdminPush();
   });
 
-  // ------------------------------------------
-  // PHOTO SHARING EVENTS (PERMISSION GATED)
-  // ------------------------------------------
   socket.on('photo_request', () => {
     const partnerId = activePairs.get(socket.id);
     const roomId = socketToRoom.get(socket.id);
@@ -2075,7 +2101,7 @@ adminNs.use((socket, next) => {
   return next(new Error('Wrong password!'));
 });
 
-function buildAdminSnapshot() {
+async function buildAdminSnapshot() {
   const now = Date.now();
   const users = [];
   const tagCounts = {};
@@ -2118,6 +2144,25 @@ function buildAdminSnapshot() {
     }
   }
 
+  const customGroups = [];
+  for (const [key, info] of customGroupRooms.entries()) {
+    customGroups.push({ key, name: info.name, count: getRoomSize(key) });
+  }
+
+  let confessions = [];
+  if (dbReady) {
+    try {
+      const docs = await Confession.find().sort({ createdAt: -1 }).limit(25).lean();
+      confessions = docs.map((d) => ({
+        id: String(d._id),
+        tag: d.tag || 'Story',
+        text: d.text || '',
+        commentsCount: (d.comments || []).length,
+        createdAt: d.createdAt
+      }));
+    } catch (_) {}
+  }
+
   return {
     stats: {
       online: io.of('/').sockets.size,
@@ -2129,6 +2174,10 @@ function buildAdminSnapshot() {
       totalMessages,
       uptimeMins: Math.floor(process.uptime() / 60)
     },
+    maintenanceMode,
+    dynamicBannedWords: [...dynamicBannedWords],
+    customGroups,
+    confessions,
     topTags,
     users,
     rooms,
@@ -2139,8 +2188,13 @@ function buildAdminSnapshot() {
 }
 
 let pushTimer = null;
-function pushAdminState() {
-  if (adminNs.sockets.size > 0) adminNs.emit('admin_state', buildAdminSnapshot());
+async function pushAdminState() {
+  if (adminNs.sockets.size === 0) return;
+  try {
+    adminNs.emit('admin_state', await buildAdminSnapshot());
+  } catch (err) {
+    console.error('Admin snapshot error:', err.message);
+  }
 }
 
 function scheduleAdminPush() {
@@ -2150,8 +2204,8 @@ function scheduleAdminPush() {
 
 setInterval(pushAdminState, 3000);
 
-adminNs.on('connection', (socket) => {
-  socket.emit('admin_state', buildAdminSnapshot());
+adminNs.on('connection', async (socket) => {
+  socket.emit('admin_state', await buildAdminSnapshot());
 
   socket.on('kick_user', ({ socketId }) => {
     if (socketId) { kickSocketById(socketId, 'You were disconnected by a moderator.'); pushAdminState(); }
@@ -2171,6 +2225,71 @@ adminNs.on('connection', (socket) => {
       addModLog('BAN', ip, 'Admin Action', 'IP unbanned manually');
       pushAdminState();
     }
+  });
+
+  socket.on('admin_broadcast', ({ message }) => {
+    const clean = String(message || '').trim().slice(0, 240);
+    if (!clean) return;
+    io.of('/').emit('global_announcement', { message: clean, time: Date.now() });
+    addModLog('BROADCAST', 'Admin', 'Panel', clean);
+    pushAdminState();
+  });
+
+  socket.on('toggle_maintenance', ({ enabled }) => {
+    maintenanceMode = Boolean(enabled);
+    if (maintenanceMode) {
+      const waitingIds = waitingQueue.map((u) => u.socketId);
+      waitingIds.forEach((sid) => {
+        removeFromQueue(sid);
+        const s = io.of('/').sockets.get(sid);
+        if (s) s.emit('system_error', '🛠️ Maintenance Mode active. Matching paused temporarily.');
+      });
+    }
+    addModLog('ADMIN', 'Admin', 'Panel', `Maintenance Mode: ${maintenanceMode ? 'ON' : 'OFF'}`);
+    pushAdminState();
+  });
+
+  socket.on('add_banned_word', ({ word }) => {
+    const clean = String(word || '').trim().toLowerCase().slice(0, 40);
+    if (!clean) return;
+    dynamicBannedWords.add(clean);
+    addModLog('FILTER', 'Admin', 'Panel', `Added banned word: "${clean}"`);
+    pushAdminState();
+  });
+
+  socket.on('remove_banned_word', ({ word }) => {
+    const clean = String(word || '').trim().toLowerCase();
+    if (dynamicBannedWords.delete(clean)) {
+      addModLog('FILTER', 'Admin', 'Panel', `Removed banned word: "${clean}"`);
+      pushAdminState();
+    }
+  });
+
+  socket.on('delete_confession', async ({ id }) => {
+    if (!dbReady || !id || !mongoose.Types.ObjectId.isValid(id)) return;
+    await Confession.findByIdAndDelete(id);
+    io.of('/').emit('confession_deleted', { id: String(id) });
+    addModLog('ADMIN', 'Admin', 'Panel', `Deleted confession #${String(id).slice(-6)}`);
+    pushAdminState();
+  });
+
+  socket.on('delete_custom_group', ({ roomKey }) => {
+    if (!roomKey || !customGroupRooms.has(roomKey)) return;
+    const roomName = customGroupRooms.get(roomKey).name;
+    for (const [sid, info] of socketToGroup.entries()) {
+      if (info.roomKey === roomKey) {
+        const target = io.of('/').sockets.get(sid);
+        if (target) {
+          leaveGroupRoom(target, false);
+          target.emit('group_kicked', `Group "${roomName}" was closed by admin.`);
+        }
+      }
+    }
+    customGroupRooms.delete(roomKey);
+    delete groupHistory[roomKey];
+    addModLog('ADMIN', 'Admin', 'Panel', `Deleted custom group: ${roomName}`);
+    broadcastGroupsList();
+    pushAdminState();
   });
 
   socket.on('clear_logs', () => { moderationLogs.length = 0; pushAdminState(); });
