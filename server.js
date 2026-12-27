@@ -82,7 +82,7 @@ const streakSchema = new mongoose.Schema({
 const confessionSchema = new mongoose.Schema({
   tag: { type: String, default: 'Story' },
   text: { type: String, required: true },
-  reactions: { type: mongoose.Schema.Types.Mixed, default: {} }, // { guestId: 'heart'|'laugh'|'hug'|'shock' }
+  reactions: { type: mongoose.Schema.Types.Mixed, default: {} },
   comments: [{
     id: String,
     text: String,
@@ -369,6 +369,10 @@ async function broadcastPresenceToFriends(guestId) {
 }
 
 let waitingQueue = [];
+const lastPartners = new Map();
+const talkAgainPending = new Set();
+let msgCounter = 0;
+
 const activePairs = new Map();
 const socketToRoom = new Map();
 const activeRooms = new Map();
@@ -392,7 +396,7 @@ const GROUP_ROOMS = {
   anime: { key: 'anime', nameEn: 'Anime & Manga', nameBn: 'অ্যানিমে জোন' },
   study: { key: 'study', nameEn: 'Study & Career', nameBn: 'পড়াশোনা ও ক্যারিয়ার' }
 };
-const customGroupRooms = new Map(); // roomKey -> { key, name, createdAt, lastActive }
+const customGroupRooms = new Map();
 const groupHistory = { adda: [], cricket: [], anime: [], study: [] };
 
 const TOD_DATA = {
@@ -650,6 +654,12 @@ function removeFromQueue(socketId) {
 function disconnectPair(socketId, notifyPartner = true) {
   const partnerId = activePairs.get(socketId);
   if (!partnerId) return;
+
+  lastPartners.set(socketId, partnerId);
+  lastPartners.set(partnerId, socketId);
+  talkAgainPending.delete(socketId);
+  talkAgainPending.delete(partnerId);
+
   const roomId = socketToRoom.get(socketId);
   if (roomId) {
     activeRooms.delete(roomId);
@@ -680,6 +690,11 @@ function pairUsers(socketA, socketB, commonTags = [], isPrivate = false, matched
   removeFromPrivateRooms(socketA.id);
   removeFromPrivateRooms(socketB.id);
 
+  lastPartners.delete(socketA.id);
+  lastPartners.delete(socketB.id);
+  talkAgainPending.delete(socketA.id);
+  talkAgainPending.delete(socketB.id);
+
   roomCounter += 1;
   const roomId = isPrivate ? `Private #${roomCounter}` : `Room #${roomCounter}`;
 
@@ -705,7 +720,7 @@ function pairUsers(socketA, socketB, commonTags = [], isPrivate = false, matched
   scheduleAdminPush();
 }
 
-function findMatch(socket, tags, mood = '', allowRandomFallback = false) {
+function findMatch(socket, tags, mood = '', region = 'worldwide', allowRandomFallback = false) {
   if (!socket.connected || activePairs.has(socket.id)) return;
 
   let bestIndex = -1;
@@ -718,6 +733,10 @@ function findMatch(socket, tags, mood = '', allowRandomFallback = false) {
     if (candidate.socketId === socket.id) continue;
     const candidateSocket = io.of('/').sockets.get(candidate.socketId);
     if (!candidateSocket || !candidateSocket.connected) continue;
+
+    const candRegion = candidate.region || 'worldwide';
+    if (region === 'bd' && candRegion !== 'bd') continue;
+    if (candRegion === 'bd' && region !== 'bd') continue;
 
     const common = tags.length && candidate.tags.length ? tags.filter((t) => candidate.tags.includes(t)) : [];
     const sameMood = Boolean(mood && candidate.mood && mood === candidate.mood);
@@ -749,11 +768,11 @@ function findMatch(socket, tags, mood = '', allowRandomFallback = false) {
   }
 
   removeFromQueue(socket.id);
-  const entry = { socketId: socket.id, tags, mood, timer: null };
+  const entry = { socketId: socket.id, tags, mood, region, timer: null };
   if (!allowRandomFallback) {
     const waitMs = (tags.length > 0 || mood) ? 5000 : 3000;
     entry.timer = setTimeout(() => {
-      if (waitingQueue.some((u) => u.socketId === socket.id)) findMatch(socket, tags, mood, true);
+      if (waitingQueue.some((u) => u.socketId === socket.id)) findMatch(socket, tags, mood, region, true);
     }, waitMs);
   }
   waitingQueue.push(entry);
@@ -1097,7 +1116,7 @@ io.on('connection', (socket) => {
     if (updated) io.of('/').emit('confession_updated', formatConfessionDoc(updated, ''));
   });
 // ------------------------------------------
-  // 1-ON-1 RANDOM MATCHING (TAGS + MOOD)
+  // 1-ON-1 RANDOM MATCHING (TAGS + MOOD + REGION)
   // ------------------------------------------
   socket.on('find_stranger', (data = {}) => {
     const record = ipReports.get(clientIp);
@@ -1121,6 +1140,7 @@ io.on('connection', (socket) => {
 
     const rawMood = String(data.mood || '').trim().toLowerCase();
     const cleanMood = VALID_MOODS.has(rawMood) ? rawMood : '';
+    const cleanRegion = data.region === 'bd' ? 'bd' : 'worldwide';
 
     const meta = userMeta.get(socket.id);
     if (meta) {
@@ -1129,7 +1149,7 @@ io.on('connection', (socket) => {
     }
 
     socket.emit('searching');
-    findMatch(socket, cleanTags, cleanMood, false);
+    findMatch(socket, cleanTags, cleanMood, cleanRegion, false);
     scheduleAdminPush();
   });
 
@@ -1388,7 +1408,7 @@ io.on('connection', (socket) => {
   });
 
   // ------------------------------------------
-  // 1-ON-1 TEXT MESSAGE (WITH REPLY SUPPORT)
+  // 1-ON-1 TEXT MESSAGE (WITH REPLY & EDIT SUPPORT)
   // ------------------------------------------
   socket.on('send_message', (data = {}) => {
     if (isIpBanned(clientIp)) {
@@ -1453,10 +1473,11 @@ io.on('connection', (socket) => {
 
     totalMessages += 1;
 
+    const msgId = `m_${++msgCounter}_${now.toString(36)}`;
     const roomId = socketToRoom.get(socket.id) || 'Room';
     const room = activeRooms.get(roomId);
     const senderLabel = room && room.userA === socket.id ? 'User A' : 'User B';
-    const msgEntry = { time: now, roomId, senderLabel, ip: clientIp, device, text: rawText };
+    const msgEntry = { id: msgId, senderSocketId: socket.id, time: now, roomId, senderLabel, ip: clientIp, device, text: rawText };
 
     if (room) {
       room.messages.push(msgEntry);
@@ -1466,10 +1487,80 @@ io.on('connection', (socket) => {
     liveFeed.unshift(msgEntry);
     if (liveFeed.length > 80) liveFeed.pop();
 
-    socket.emit('message_sent', { text: rawText, replyTo: senderReply });
+    socket.emit('message_sent', { id: msgId, text: rawText, replyTo: senderReply });
     const partnerSocket = io.of('/').sockets.get(partnerId);
-    if (partnerSocket) partnerSocket.emit('receive_message', { text: rawText, replyTo: partnerReply });
+    if (partnerSocket) partnerSocket.emit('receive_message', { id: msgId, text: rawText, replyTo: partnerReply });
     scheduleAdminPush();
+  });
+
+  // REAL-TIME MESSAGE EDIT
+  socket.on('edit_message', ({ id, text } = {}) => {
+    if (isIpBanned(clientIp)) return;
+    const partnerId = activePairs.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    if (!partnerId || !roomId || !id) return;
+
+    const cleanText = String(text || '').trim().slice(0, 1000);
+    if (!cleanText) return;
+    if (linkRegex.test(cleanText)) return socket.emit('warning_msg', 'Links are blocked for safety.');
+    if (containsBlockedContent(cleanText)) return socket.emit('warning_msg', '18+ or inappropriate words are not allowed!');
+
+    const room = activeRooms.get(roomId);
+    const targetMsg = room && room.messages.find((m) => m.id === id && m.senderSocketId === socket.id);
+    if (!targetMsg) return;
+
+    targetMsg.text = cleanText;
+    socket.emit('message_edited', { id, text: cleanText });
+    const partnerSocket = io.of('/').sockets.get(partnerId);
+    if (partnerSocket) partnerSocket.emit('message_edited', { id, text: cleanText });
+    scheduleAdminPush();
+  });
+
+  // TALK AGAIN (REMATCH AFTER CHAT ENDS)
+  socket.on('talk_again_request', () => {
+    if (isIpBanned(clientIp) || activePairs.has(socket.id)) return;
+    const prevId = lastPartners.get(socket.id);
+    if (!prevId) return socket.emit('talk_again_unavailable');
+
+    const prevSocket = io.of('/').sockets.get(prevId);
+    if (!prevSocket || !prevSocket.connected || activePairs.has(prevId) || lastPartners.get(prevId) !== socket.id) {
+      return socket.emit('talk_again_unavailable');
+    }
+
+    if (talkAgainPending.has(prevId)) {
+      pairUsers(socket, prevSocket, [], false, '');
+    } else {
+      talkAgainPending.add(socket.id);
+      socket.emit('talk_again_waiting');
+      prevSocket.emit('talk_again_incoming');
+    }
+  });
+
+  socket.on('talk_again_accept', () => {
+    if (isIpBanned(clientIp) || activePairs.has(socket.id)) return;
+    const prevId = lastPartners.get(socket.id);
+    if (!prevId) return socket.emit('talk_again_unavailable');
+
+    const prevSocket = io.of('/').sockets.get(prevId);
+    if (!prevSocket || !prevSocket.connected || activePairs.has(prevId) || lastPartners.get(prevId) !== socket.id) {
+      return socket.emit('talk_again_unavailable');
+    }
+    pairUsers(socket, prevSocket, [], false, '');
+  });
+
+  socket.on('talk_again_decline', () => {
+    const prevId = lastPartners.get(socket.id);
+    if (prevId) {
+      talkAgainPending.delete(prevId);
+      const prevSocket = io.of('/').sockets.get(prevId);
+      if (prevSocket) prevSocket.emit('talk_again_declined');
+    }
+  });
+
+  socket.on('chat_rating', ({ rating } = {}) => {
+    if (rating === 'good' || rating === 'bad') {
+      addModLog('RATING', clientIp, device, `Rated chat: ${rating === 'good' ? '👍 Good' : '👎 Bad'}`);
+    }
   });
 
   // ------------------------------------------
@@ -1833,6 +1924,8 @@ io.on('connection', (socket) => {
     removeFromPrivateRooms(socket.id);
     leaveGroupRoom(socket, true);
     disconnectPair(socket.id, true);
+    lastPartners.delete(socket.id);
+    talkAgainPending.delete(socket.id);
 
     const guestId = socketToGuest.get(socket.id);
     socketToGuest.delete(socket.id);
