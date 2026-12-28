@@ -46,8 +46,10 @@ const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '👍'];
 const CUTE_AVATARS = ['🦊','🐼','🐱','🐶','🐰','🐨','🐯','🐸','🐧','🦄','🦉','🐙','🤖','👻','🌸'];
 const AVATAR_GRADIENTS = ['linear-gradient(135deg,#0ea5e9,#10b981)','linear-gradient(135deg,#0ea5e9,#2563eb)','linear-gradient(135deg,#ec4899,#f43f5e)','linear-gradient(135deg,#6366f1,#8b5cf6)','linear-gradient(135deg,#f59e0b,#ea580c)'];
 
-let tags = [], selectedMood = '', selectedRegion = localStorage.getItem('gg_region') || 'worldwide';
+// Default region is now 'bd' for everyone (uses v2 key to override old 'worldwide' cache)
+let tags = [], selectedMood = '', selectedRegion = localStorage.getItem('gg_region_v2') || 'bd';
 let chatState = 'idle', confirmStop = false, typingTimeout = null, autoConnectTimer = null;
+let currentChatIsPrivate = false, currentPartnerCountryShown = false;
 let hasUnread = false, unreadCount = 0, titleFlashTimer = null, chatTranscript = [];
 let myMsgSeq = 0, strangerMsgSeq = 0, lastPartnerAway = false, pendingActionAfterAge = null, customTodMode = 'truth';
 let activeReply = null, editingMsg = null, pendingRudeMsgId = null;
@@ -74,6 +76,12 @@ const openCommentIds = new Set();
 let lang = localStorage.getItem('gg_lang') || 'en', themeMode = localStorage.getItem('gg_theme') || 'light', bubbleColor = localStorage.getItem('gg_bubble') || 'teal';
 let soundsEnabled = localStorage.getItem('gg_sounds') !== '0', autoConnect = localStorage.getItem('gg_autoconnect') === '1';
 soundsToggle.checked = soundsEnabled; autoConnectToggle.checked = autoConnect; groupNickInput.value = localStorage.getItem('gg_nick') || '';
+
+function countryCodeToFlag(code = '') {
+  const cc = String(code || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(cc)) return '🌍';
+  return String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0)));
+}
 
 // ==========================================
 // MOBILE HAPTIC VIBRATION, SWIPE-TO-REPLY & VIEWPORT FIX
@@ -305,7 +313,16 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', 
 
 const getMyNick = () => groupNickInput.value.trim() || localStorage.getItem('gg_nick') || 'Guest';
 const registerGuest = () => socket.emit('guest_register', { guestId, nickname: getMyNick(), avatar: myAvatar });
-socket.on('connect', registerGuest);
+socket.on('connect', () => {
+  registerGuest();
+  if (chatState === 'searching') {
+    socket.emit('find_stranger', { tags, mood: selectedMood, region: selectedRegion });
+  }
+  if (messagesView.classList.contains('open') && activeFriendId) {
+    socket.emit('dm_history', { guestId, friendId: activeFriendId });
+    socket.emit('dm_mark_seen', { guestId, friendId: activeFriendId });
+  }
+});
 
 // ==========================================
 // RUDE WORDS CARD & WARNING POPUP
@@ -331,14 +348,14 @@ closeRudeWarnBtn.addEventListener('click', () => rudeWarningModal.classList.remo
 rudeWarningModal.addEventListener('click', (e) => { if (e.target === rudeWarningModal) rudeWarningModal.classList.remove('open'); });
 
 // ==========================================
-// REGION SELECTOR & POST-CHAT MODAL
+// REGION SELECTOR (DEFAULT BD) & POST-CHAT MODAL
 // ==========================================
 function syncRegionUI() {
   document.querySelectorAll('.region-btn').forEach((b) => b.classList.toggle('active', b.dataset.region === selectedRegion));
 }
 document.querySelectorAll('.region-btn').forEach((btn) => btn.addEventListener('click', () => {
-  selectedRegion = btn.dataset.region === 'bd' ? 'bd' : 'worldwide';
-  localStorage.setItem('gg_region', selectedRegion);
+  selectedRegion = btn.dataset.region === 'worldwide' ? 'worldwide' : 'bd';
+  localStorage.setItem('gg_region_v2', selectedRegion);
   syncRegionUI();
 }));
 syncRegionUI();
@@ -447,7 +464,9 @@ function openDmReactionBar(row, msg) {
 }
 
 function appendDmBubble(msg) {
-  const box = $('dmMessages'), isMine = msg.fromId === guestId;
+  const box = $('dmMessages');
+  if (msg.id && box.querySelector(`.dm-msg-row[data-dm-id="${msg.id}"]`)) return;
+  const isMine = msg.fromId === guestId;
   const row = document.createElement('div'); row.className = 'dm-msg-row ' + (isMine ? 'mine' : 'theirs');
   if (msg.id) row.dataset.dmId = msg.id;
   if (msg.unsent) row.dataset.unsent = '1';
@@ -841,7 +860,8 @@ function beginSearchNow() {
   landingHeader.style.display = landingView.style.display = groupView.style.display = 'none';
   chatView.style.display = 'flex';
   setTyping(false); hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none';
-  currentPartnerGuestId = null; syncAddFriendButtonState(); myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false;
+  currentPartnerGuestId = null; currentChatIsPrivate = false; currentPartnerCountryShown = false;
+  syncAddFriendButtonState(); myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false;
   chatState = 'searching'; confirmStop = false; setInputsEnabled(false); reportBtn.style.display = 'none';
   setStatus('searching', t('searching')); showSearchRadar(); updateActionButton();
   socket.emit('find_stranger', { tags, mood: selectedMood, region: selectedRegion });
@@ -1007,11 +1027,35 @@ socket.on('confessions_list', (list) => { confessionsList = Array.isArray(list) 
 socket.on('confession_new', (item) => { if (!item) return; confessionsList = [item, ...confessionsList.filter((x) => x.id !== item.id)].slice(0, 40); if (confessionView.classList.contains('open')) renderConfessionFeed(); });
 socket.on('confession_updated', (item) => { if (!item) return; const prev = confessionsList.find((x) => x.id === item.id); if (prev && !item.myReaction) item.myReaction = prev.myReaction; confessionsList = confessionsList.map((x) => (x.id === item.id ? item : x)); if (confessionView.classList.contains('open')) renderConfessionFeed(); });
 socket.on('confession_my_react', ({ id, myReaction }) => { confessionsList = confessionsList.map((x) => (x.id === id ? Object.assign({}, x, { myReaction }) : x)); if (confessionView.classList.contains('open')) renderConfessionFeed(); });
+socket.on('confession_deleted', ({ id }) => { confessionsList = confessionsList.filter((x) => x.id !== id); if (confessionView.classList.contains('open')) renderConfessionFeed(); });
 socket.on('confession_error', (msg) => showToast(msg));
 socket.on('confession_notice', (msg) => showToast(msg));
 
-socket.on('dm_history_result', ({ friendId, messages }) => { if (friendId !== activeFriendId) return; $('dmMessages').innerHTML = ''; setDmTyping(false); (messages || []).forEach(appendDmBubble); if (messages?.length && messages[messages.length - 1].fromId === guestId) updateDmSeenLabel(Boolean(messages[messages.length - 1].seen)); });
-socket.on('dm_receive', (msg) => { const isOpen = activeFriendId && (msg.fromId === activeFriendId || msg.toId === activeFriendId); if (isOpen) { if (msg.fromId !== guestId) setDmTyping(false); $('dmMessages').querySelectorAll('.dm-seen-label').forEach((el) => el.remove()); appendDmBubble(msg); if (msg.fromId === guestId) updateDmSeenLabel(Boolean(msg.seen)); else socket.emit('dm_mark_seen', { guestId, friendId: activeFriendId }); } else if (msg.fromId !== guestId) { const f = (friendsState.friends || []).find((x) => x.guestId === msg.fromId); if (f) { f.unreadCount = (f.unreadCount || 0) + 1; f.lastMessage = msg.text; renderMessagesTab(); } } if (msg.fromId !== guestId) playBeep(540); });
+socket.on('dm_history_result', ({ friendId, messages }) => {
+  if (friendId !== activeFriendId) return;
+  $('dmMessages').innerHTML = '';
+  setDmTyping(false);
+  (messages || []).forEach(appendDmBubble);
+  if (messages?.length && messages[messages.length - 1].fromId === guestId) {
+    updateDmSeenLabel(Boolean(messages[messages.length - 1].seen));
+  }
+});
+
+socket.on('dm_receive', (msg) => {
+  const isOpen = activeFriendId && (msg.fromId === activeFriendId || msg.toId === activeFriendId);
+  if (isOpen) {
+    if (msg.fromId !== guestId) setDmTyping(false);
+    $('dmMessages').querySelectorAll('.dm-seen-label').forEach((el) => el.remove());
+    appendDmBubble(msg);
+    if (msg.fromId === guestId) updateDmSeenLabel(Boolean(msg.seen));
+    else socket.emit('dm_mark_seen', { guestId, friendId: activeFriendId });
+  } else if (msg.fromId !== guestId) {
+    const f = (friendsState.friends || []).find((x) => x.guestId === msg.fromId);
+    if (f) { f.unreadCount = (f.unreadCount || 0) + 1; f.lastMessage = msg.text; renderMessagesTab(); }
+  }
+  if (msg.fromId !== guestId) playBeep(540);
+});
+
 socket.on('dm_react_update', ({ msgId, reactions }) => { const row = $('dmMessages').querySelector(`.dm-msg-row[data-dm-id="${msgId}"]`); if (row) applyDmReactions(row, reactions); });
 socket.on('dm_unsend_update', ({ msgId }) => { const row = $('dmMessages').querySelector(`.dm-msg-row[data-dm-id="${msgId}"]`); if (!row) return; row.dataset.unsent = '1'; const b = row.querySelector('.dm-bubble'); if (b) { b.className = 'dm-bubble unsent'; b.textContent = t('unsentText'); } applyDmReactions(row, {}); });
 socket.on('dm_partner_typing', ({ fromId, isTyping }) => { if (activeFriendId === fromId) setDmTyping(isTyping); });
@@ -1028,7 +1072,7 @@ socket.on('group_message', (msg) => { addGroupMessage(msg); if (msg.senderId !==
 socket.on('group_system', ({ type, nickname, count }) => { groupMemberCount.textContent = count; addGroupSystem(`${nickname} ${type === 'join' ? t('joinedGroup') : t('leftGroup')}`); });
 socket.on('group_warning', (msg) => addGroupSystem(msg, 'warn')); socket.on('group_kicked', (msg) => { showToast(msg); goHome(); });
 
-socket.on('matched', ({ commonTags, matchedMood, isPrivate, partnerGuestId }) => {
+socket.on('matched', ({ commonTags, matchedMood, isPrivate, partnerGuestId, partnerCountryCode, partnerCountryName }) => {
   clearTimeout(autoConnectTimer); clearUnreadTabAlert(); closePostChatModal(); hideRudePrompt();
   rudeWarningModal.classList.remove('open');
   privateModal.classList.remove('open'); groupsModal.classList.remove('open');
@@ -1036,14 +1080,33 @@ socket.on('matched', ({ commonTags, matchedMood, isPrivate, partnerGuestId }) =>
   chatView.style.display = 'flex';
   resetVoiceState(); resetPhotoState(); resetGameState(); clearReply(); clearEditMode();
   currentPartnerGuestId = partnerGuestId || null; syncAddFriendButtonState();
+  currentChatIsPrivate = Boolean(isPrivate);
   chatState = 'connected'; confirmStop = false; hasUnread = false; chatTranscript = []; saveChatMenuBtn.style.display = 'none';
   myMsgSeq = strangerMsgSeq = 0; lastPartnerAway = false; messagesEl.innerHTML = '';
   setInputsEnabled(true); reportBtn.style.display = 'flex';
-  setStatus('connected', isPrivate ? t('privateStatus') : t('connectedStatus'));
-  addSystemMessage(isPrivate ? t('privateConnected') : t('connected'));
+
+  const flagLabel = partnerCountryCode
+    ? `${countryCodeToFlag(partnerCountryCode)} ${partnerCountryName || partnerCountryCode}`
+    : '';
+  currentPartnerCountryShown = Boolean(flagLabel);
+  const baseStatus = currentChatIsPrivate ? t('privateStatus') : t('connectedStatus');
+  setStatus('connected', flagLabel ? `${baseStatus} · ${flagLabel}` : baseStatus);
+  addSystemMessage(currentChatIsPrivate ? t('privateConnected') : t('connected'));
+  if (flagLabel) addSystemMessage(`📍 Stranger from: ${flagLabel}`, 'match-tag');
   if (commonTags?.length) addSystemMessage(t('commonPrefix') + commonTags.join(', '), 'match-tag');
   if (matchedMood) addSystemMessage(t('moodPrefix') + matchedMood, 'match-tag');
   showIcebreakers(); updateActionButton(); playBeep(700); msgInput.focus();
+});
+
+socket.on('partner_country_update', ({ partnerCountryCode, partnerCountryName } = {}) => {
+  if (chatState !== 'connected' || !partnerCountryCode) return;
+  const flagLabel = `${countryCodeToFlag(partnerCountryCode)} ${partnerCountryName || partnerCountryCode}`;
+  const baseStatus = currentChatIsPrivate ? t('privateStatus') : t('connectedStatus');
+  setStatus('connected', `${baseStatus} · ${flagLabel}`);
+  if (!currentPartnerCountryShown) {
+    currentPartnerCountryShown = true;
+    addSystemMessage(`📍 Stranger from: ${flagLabel}`, 'match-tag');
+  }
 });
 
 socket.on('message_sent', ({ id, text, replyTo, isRude }) => { clearSeenLabels(); addChatMessage('you', text, replyTo, id, { isRude }); });
@@ -1136,6 +1199,21 @@ socket.on('partner_seen', () => { clearSeenLabels(); const myMsgs = messagesEl.q
 socket.on('partner_presence', (isAway) => { if (chatState === 'connected' && isAway !== lastPartnerAway) { lastPartnerAway = isAway; addSystemMessage(isAway ? t('away') : t('back'), 'pill'); } });
 socket.on('partner_reaction', ({ owner, seq, emoji }) => applyReactionToRow(messagesEl.querySelector(`.msg-row[data-msg-key="${owner}-${seq}"]`), emoji));
 socket.on('warning_msg', (msg) => addSystemMessage(msg, 'warn')); socket.on('partner_typing', setTyping);
+
+socket.on('global_announcement', ({ message }) => {
+  if (!message) return;
+  let bar = document.getElementById('adminBroadcastBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'adminBroadcastBar';
+    bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;max-width:92vw;background:linear-gradient(135deg,#0ea5e9,#10b981);color:#fff;padding:12px 18px;border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,0.28);display:flex;align-items:center;gap:12px;font-size:0.88rem;font-weight:700;';
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = `<span>📢 ${escapeHtml(message)}</span><button type="button" style="background:rgba(255,255,255,0.22);border:none;color:#fff;border-radius:8px;padding:4px 9px;cursor:pointer;font-weight:800;">✕</button>`;
+  bar.querySelector('button').onclick = () => bar.remove();
+  playBeep(760);
+  vibratePhone([40, 40, 40]);
+});
 
 socket.on('talk_again_incoming', () => {
   if (chatState === 'disconnected') {
